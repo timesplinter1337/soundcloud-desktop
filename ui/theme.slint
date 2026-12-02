@@ -1,0 +1,203 @@
+// Material 3 Expressive tokens of the redesign ("Ember", vibrant scheme from seed
+// #FF5500). Colors are filled in from Rust (src/theme.rs); the defaults below are the
+// same values so the previewer looks right too.
+
+export global Theme {
+    in-out property <color> primary: #ff6a2a;
+    in-out property <color> on-primary: #1f0800;
+    in-out property <color> primary-container: #7c2b00;
+    in-out property <color> on-primary-container: #ffdbcf;
+    // Primary for text and links on dark surfaces (tone 80, 4.5:1).
+    in-out property <color> primary-text: #ffb59b;
+    in-out property <color> secondary: #ffb59b;
+    in-out property <color> on-secondary: #4a1b08;
+    in-out property <color> secondary-container: #452a20;
+    in-out property <color> on-secondary-container: #ffdbcf;
+    in-out property <color> tertiary: #c4b5ff;
+    in-out property <color> on-tertiary: #25156b;
+    in-out property <color> tertiary-container: #43359a;
+    in-out property <color> on-tertiary-container: #e6deff;
+    in-out property <color> error: #ffb4ab;
+    in-out property <color> on-error: #690005;
+    in-out property <color> error-container: #93000a;
+    in-out property <color> on-error-container: #ffdad6;
+    in-out property <color> surface: #14100e;
+    in-out property <color> surface-dim: #0e0b09;
+    in-out property <color> surface-bright: #3d3531;
+    in-out property <color> surface-container-lowest: #0b0807;
+    in-out property <color> surface-container-low: #1a1512;
+    in-out property <color> surface-container: #211b18;
+    in-out property <color> surface-container-high: #2b2421;
+    in-out property <color> surface-container-highest: #362e2a;
+    in-out property <color> on-surface: #f6ebe5;
+    in-out property <color> on-surface-variant: #cfc0b8;
+    in-out property <color> outline: #978a83;
+    in-out property <color> outline-variant: #4a403b;
+    in-out property <color> inverse-surface: #f6ebe5;
+    in-out property <color> inverse-on-surface: #2f2825;
+    in-out property <color> inverse-primary: #a83a00;
+    in-out property <color> scrim: #000000;
+    // Poster colors for big flat planes (custom colors in M3 terms).
+    in-out property <color> lime: #d4f54a;
+    in-out property <color> on-lime: #1b2300;
+    in-out property <color> lime-container: #3a4700;
+    in-out property <color> pink: #ff8fc7;
+    in-out property <color> on-pink: #4a0029;
+    in-out property <color> pink-container: #6e1248;
+    in-out property <color> sky: #7fd8f5;
+    in-out property <color> on-sky: #00303f;
+    in-out property <color> sky-container: #0b4a60;
+}
+
+// Two voices, both embedded (see app.slint): Unbounded for short loud headlines and
+// numbers, Google Sans for the rest.
+export global Type {
+    in-out property <string> display-font: "Unbounded";
+    out property <string> ui-font: "Google Sans App";
+    out property <length> display-xl: 88px;
+    out property <length> display-large: 64px;
+    out property <length> display-medium: 44px;
+    out property <length> display-small: 30px;
+    out property <length> display-xs: 20px;
+    out property <int> black: 900;
+    out property <int> bold: 700;
+    out property <length> headline-large: 32px;
+    out property <length> headline-small: 24px;
+    out property <length> title-large: 22px;
+    out property <length> title-medium: 16px;
+    out property <length> body-large: 16px;
+    out property <length> body-medium: 14px;
+    out property <length> label-large: 14px;
+    out property <length> label-medium: 12px;
+    out property <length> label-small: 11px;
+    out property <int> regular: 400;
+    out property <int> emphasized: 600;
+}
+
+// Shape scale with the Expressive corner tokens.
+export global Shape {
+    out property <length> extra-small: 4px;
+    out property <length> small: 8px;
+    out property <length> medium: 12px;
+    out property <length> large: 16px;
+    out property <length> large-increased: 20px;
+    out property <length> extra-large: 28px;
+    out property <length> extra-large-increased: 32px;
+    out property <length> extra-extra-large: 48px;
+}
+
+// Motion durations; springs are approximated with back/elastic easings.
+export global Motion {
+    out property <duration> fast: 150ms;
+    out property <duration> standard: 300ms;
+    out property <duration> emphasized: 500ms;
+    // Delay between neighbours in a cascade.
+    out property <duration> stagger: 45ms;
+    // Side the next page slides in from: 1 = right, -1 = left. Set from Rust.
+    in-out property <float> page-direction: 1;
+    // Seconds on the frame clock: endless animations (waves, loaders, spinning covers)
+    // follow it at the display's refresh rate, and only while they are on screen.
+    out property <float> clock: animation-tick() / 1s;
+
+    public pure function ease-out(t: float) -> float {
+        let c = clamp(t, 0, 1);
+        return 1 - (1 - c) * (1 - c) * (1 - c);
+    }
+}
+
+// Shape outlines computed in Rust: cookies, squircles, waves and waveforms as SVG
+// path commands, in a pixel viewbox of the given size.
+export global Shapes {
+    // Scalloped "cookie": `lobes` bumps of `depth` (0..1), turned by `rotation`.
+    pure callback cookie(size: float, lobes: float, depth: float, rotation: float) -> string;
+    // A square with a hole: squircle (morph 0) or rotating cookie (morph 1).
+    // Painted in the backdrop color over artwork, it masks the image to that shape.
+    pure callback mask(size: float, morph: float, rotation: float, lobes: float) -> string;
+    // A square with a cookie hole (depth 0: a circle), for masking round pictures.
+    pure callback cutout(size: float, lobes: float, depth: float, rotation: float) -> string;
+    // Filled shape morphing from a rounded square (morph 0) into a cookie with `lobes`
+    // bumps (morph 1). Morph may overshoot past 1 for a springy wobble.
+    pure callback blob(size: float, morph: float, rotation: float, lobes: float) -> string;
+    // Circular wavy progress from 12 o'clock: the played arc (wavy) or the rest (`rest`).
+    pure callback ring(size: float, frac: float, weight: float, amp: float, lobes: float, phase: float, rest: bool) -> string;
+    // Loading indicator: polygons morphing into each other while turning.
+    pure callback loader(size: float, seconds: float) -> string;
+    // Wavy progress line from x=0 to `length`, around y = height / 2.
+    pure callback wave(length: float, height: float, amplitude: float, phase: float) -> string;
+    // Waveform bars of track page `key`, as round-capped vertical strokes `bar` wide and
+    // `gap` apart.
+    pure callback waveform(key: int, width: float, height: float, bar: float, gap: float, style: int) -> string;
+}
+
+// Settings the interface reads directly, set from Rust (main.rs, apply_settings).
+export global Prefs {
+    in-out property <int> look;
+    in-out property <bool> morph: true;
+    in-out property <bool> spin: true;
+    in-out property <float> spin-period: 20;
+    in-out property <float> row-height: 72;
+    in-out property <float> carousel-height: 192;
+    in-out property <bool> wide-first: true;
+    // 0 hidden, 1 auto, 2 always.
+    in-out property <int> scrollbar: 1;
+    in-out property <float> text-scale: 1;
+    in-out property <float> head-size: 64;
+    in-out property <int> head-weight: 900;
+    // 0 bars, 1 thin, 2 from the baseline, 3 dots, 4 outline, 5 M3E wave.
+    in-out property <int> wave-style;
+    in-out property <float> wave-bar: 3;
+    in-out property <float> wave-gap: 2;
+    in-out property <float> wave-dock-height: 44;
+    in-out property <float> wave-page-height: 112;
+    in-out property <bool> wave-round: true;
+    // 0 primary, 1 lime, 2 pink, 3 tertiary, 4 sky.
+    in-out property <int> wave-color;
+    in-out property <float> wave-rest: 0.3;
+    in-out property <bool> wave-hover: true;
+    in-out property <bool> live-comment: true;
+    in-out property <bool> comment-avatars: true;
+    // 0 bottom, 1 top, 2 floating.
+    in-out property <int> dock-position;
+    in-out property <bool> dock-tonal;
+    in-out property <float> dock-height: 84;
+    in-out property <bool> dock-like: true;
+    in-out property <bool> dock-shuffle: true;
+    in-out property <bool> dock-repeat: true;
+    in-out property <bool> dock-time: true;
+    in-out property <bool> dock-volume: true;
+    in-out property <bool> dock-queue: true;
+    in-out property <bool> dock-expand: true;
+    // Corner radius of the dock; negative: a full pill.
+    in-out property <float> dock-radius: -1;
+    // 0 cookie 12, 1 flower, 2 sun, 3 squircle, 4 circle.
+    in-out property <int> play-shape;
+    in-out property <bool> volume-wheel: true;
+    in-out property <float> volume-step: 0.05;
+    in-out property <float> seek-step: 5;
+    // 0 blurred cover, 1 tonal, 2 gradient, 3 plain.
+    in-out property <int> full-backdrop;
+    in-out property <float> full-dim: 0.6;
+    in-out property <bool> full-ring: true;
+    in-out property <float> full-spin: 0.12;
+    // 0 both, 1 cover only, 2 lyrics only.
+    in-out property <int> full-layout;
+    in-out property <bool> full-next: true;
+    in-out property <float> lyrics-size: 44;
+    in-out property <float> lyrics-other: 32;
+    in-out property <float> lyrics-past: 0.3;
+    in-out property <bool> lyrics-center;
+    in-out property <bool> lyrics-scroll: true;
+    in-out property <bool> lyrics-seek: true;
+    in-out property <bool> lyrics-dots: true;
+    // 0 slide, 1 fade, 2 none.
+    in-out property <int> page-motion: 1;
+    in-out property <bool> row-hover: true;
+    in-out property <float> wave-amplitude: 3;
+    in-out property <bool> home-top: true;
+    in-out property <bool> home-tiles: true;
+    in-out property <bool> track-comments: true;
+    in-out property <bool> track-related: true;
+    in-out property <bool> track-likers: true;
+    in-out property <bool> snackbars: true;
+    in-out property <float> snack-time: 2.6;
+}

@@ -1,0 +1,1133 @@
+// Lists and cards: segmented list rows, the track carousel, collection headers.
+
+import { Theme, Type, Shape, Motion, Shapes, Prefs } from "theme.slint";
+import { Icons } from "icons.slint";
+import { AppState, Actions, Row, RowKind, Listing, Status, Card, Shelf, Hero } from "state.slint";
+import {
+    Icon, IconButton, Button, ButtonKind, ListItemShape, Artwork, Avatar, Cover,
+    LoadingIndicator, Equalizer, LinkText, Hint, StateLayer, LoadingBlock, ErrorBox,
+    PlayToggle, Cookie, WavyProgress, Glyph, ButtonSize, WaveBars,
+} from "m3.slint";
+import { Glyphs } from "glyphs.slint";
+import {
+    DisplayM, DisplayXS, TitleL, TitleM, TitleS, BodyM, BodyS, LabelM, LabelMEm, LabelL,
+} from "text.slint";
+
+// Like pill: tonal toggle with the heart and the like count, filled when liked.
+export component LikePill inherits Rectangle {
+    in property <bool> liked;
+    in property <string> count;
+    callback clicked();
+
+    property <color> on: liked ? Theme.on-primary : Theme.on-secondary-container;
+    height: 32px;
+    horizontal-stretch: 0;
+    border-radius: touch.pressed ? Shape.small : 16px;
+    animate border-radius { duration: 250ms; easing: ease-out-back; }
+    background: liked ? Theme.primary : Theme.secondary-container;
+    animate background { duration: Motion.fast; }
+
+    StateLayer {
+        border-radius: parent.border-radius;
+        tint: on;
+        hovered: touch.has-hover;
+        pressed: touch.pressed;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            Actions.heart-at(root.absolute-position.x + 20px, root.absolute-position.y + root.height / 2);
+            root.clicked();
+        }
+        Hint { text: liked ? "Убрать из избранного" : "В избранное"; }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 12px;
+        spacing: 6px;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            icon: liked ? Icons.heart-filled : Icons.heart;
+            color: on;
+            size: 18px;
+        }
+        if count != "": LabelMEm {
+            text: count;
+            color: on;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// One row of a list as a segmented list item. Tracks: 72 px, padding 10/8, 14 apart,
+// a 52 px squircle cover (a cookie while playing). Compact rows (queue): 60 px, 40 px
+// cover, title, artist and duration only.
+export component RowView {
+    in property <Row> item;
+    in property <int> list;
+    in property <int> index;
+    in property <bool> first;
+    in property <bool> last;
+    in property <length> row-height: 72px;
+    in property <bool> compact;
+
+    property <bool> is-header: item.kind == RowKind.header;
+    property <bool> is-track: item.kind == RowKind.track;
+    property <color> on: item.current ? Theme.on-primary-container : Theme.on-surface;
+    property <color> on-variant: item.current ? Theme.on-primary-container : Theme.on-surface-variant;
+    property <length> art: compact ? 40px : min(52px, row-height - 16px);
+
+    height: is-header ? 50px : row-height;
+
+    if is-header: Rectangle {
+        width: parent.width;
+        height: parent.height;
+
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 16px;
+            padding-top: 14px;
+            padding-bottom: 6px;
+            spacing: 10px;
+
+            // Section title with UNBOUNDED font!
+            Text {
+                text: item.title;
+                font-family: Type.display-font;
+                font-size: 18px;
+                font-weight: 700;
+                letter-spacing: -0.2px;
+                color: Theme.on-surface;
+                vertical-alignment: center;
+            }
+
+            // Count badge
+            if item.subtitle != "": Rectangle {
+                y: (parent.height - self.height) / 2;
+                height: 22px;
+                border-radius: 11px;
+                background: Theme.surface-container-highest;
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    Text {
+                        text: item.subtitle;
+                        font-family: Type.ui-font;
+                        font-size: 11px;
+                        font-weight: 600;
+                        color: Theme.on-surface-variant;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+
+    shape := ListItemShape {
+        visible: !is-header;
+        first: root.first;
+        last: root.last;
+        selected: item.current;
+        hovered: touch.has-hover && !is-header;
+        pressed: touch.pressed && !is-header;
+        fill: compact ? Theme.surface-container : Theme.surface-container-low;
+    }
+
+    touch := TouchArea {
+        enabled: !is-header;
+        mouse-cursor: is-header ? default : pointer;
+        clicked => { if !is-header { Actions.row-activate(list, index); } }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.right && is-track {
+                Actions.row-menu(list, index, root.absolute-position.x + self.mouse-x, root.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
+
+    HorizontalLayout {
+        visible: !is-header;
+        padding-left: 10px;
+        padding-right: compact ? 12px : 8px;
+        spacing: compact ? 12px : 14px;
+
+        if item.kind == RowKind.track: Artwork {
+            y: (parent.height - self.height) / 2;
+            size: art;
+            source: item.art;
+            tone: item.tone;
+            active: item.playing;
+            spinning: item.playing;
+            backdrop: shape.background;
+        }
+        if item.kind == RowKind.user: Avatar {
+            y: (parent.height - self.height) / 2;
+            size: art;
+            source: item.art;
+        }
+        if item.kind == RowKind.playlist || item.kind == RowKind.local: Cover {
+            y: (parent.height - self.height) / 2;
+            width: art;
+            height: art;
+            radius: art * 0.3;
+            source: item.art;
+            tone: item.tone;
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            if is-track && !compact: LinkText {
+                height: 24px;
+                text: item.title;
+                color: on;
+                font-size: 16px;
+                font-weight: 600;
+                clicked => { Actions.row-open(list, index); }
+            }
+            if !is-track && !compact: TitleM {
+                text: item.title;
+                color: on;
+                overflow: elide;
+            }
+            if compact: TitleS {
+                text: item.title;
+                color: on;
+                overflow: elide;
+            }
+            if compact: BodyS {
+                text: item.subtitle;
+                color: on-variant;
+                overflow: elide;
+            }
+            if !compact: HorizontalLayout {
+                alignment: start;
+                spacing: 4px;
+                BodyM {
+                    text: item.subtitle;
+                    color: on-variant;
+                    overflow: elide;
+                }
+                // "· ▶ 281 тыс." with the Material play icon.
+                if item.plays != "": BodyM {
+                    text: "·";
+                    color: on-variant;
+                }
+                if item.plays != "": Icon {
+                    y: (parent.height - self.height) / 2;
+                    icon: Icons.play;
+                    color: on-variant;
+                    size: 14px;
+                }
+                if item.plays != "": BodyM {
+                    text: item.plays;
+                    color: on-variant;
+                    min-width: self.preferred-width;
+                }
+            }
+        }
+
+        if is-track && !compact: LikePill {
+            y: (parent.height - self.height) / 2;
+            liked: item.liked;
+            count: item.likes;
+            clicked => { Actions.row-like(list, index); }
+        }
+        if is-track: LabelM {
+            width: compact ? self.preferred-width : 34px;
+            text: item.duration;
+            color: on-variant;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+        }
+        if is-track && !compact: Rectangle {
+            width: 40px;
+            if item.loading: LoadingIndicator {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                size: 28px;
+            }
+            if !item.loading && item.playing: Equalizer {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                color: Theme.on-primary-container;
+            }
+            if !item.loading && !item.playing && (item.current || touch.has-hover): Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 36px;
+                height: 36px;
+                border-radius: 18px;
+                background: item.current ? Theme.primary : Theme.secondary-container;
+                Icon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    icon: Icons.play;
+                    size: 18px;
+                    color: item.current ? Theme.on-primary : Theme.on-secondary-container;
+                }
+            }
+        }
+        if is-track && !compact: IconButton {
+            y: (parent.height - self.height) / 2;
+            size: 36px;
+            icon: Icons.more;
+            hint: "Ещё";
+            clicked => {
+                Actions.row-menu(list, index, self.absolute-position.x, self.absolute-position.y + self.height);
+            }
+        }
+        // Local playlists: actions show up while the pointer is over the row.
+        if item.kind == RowKind.local && touch.has-hover: HorizontalLayout {
+            spacing: 4px;
+            alignment: center;
+            if item.has-tracks: IconButton {
+                y: (parent.height - self.height) / 2;
+                size: 36px;
+                icon: Icons.play;
+                hint: "Слушать";
+                clicked => { Actions.row-action(list, index, 0); }
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                size: 36px;
+                icon: Icons.edit;
+                hint: "Переименовать";
+                clicked => { Actions.row-action(list, index, 1); }
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                size: 36px;
+                icon: Icons.upload;
+                hint: "Экспорт в SoundCloud";
+                clicked => { Actions.row-action(list, index, 3); }
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                size: 36px;
+                icon: Icons.delete;
+                hint: "Удалить";
+                clicked => { Actions.row-action(list, index, 2); }
+            }
+        }
+    }
+
+    // Press feedback over the content, so the artwork mask is tinted too; hover is the
+    // item's own color change.
+    StateLayer {
+        visible: !is-header;
+        border-top-left-radius: shape.border-top-left-radius;
+        border-top-right-radius: shape.border-top-right-radius;
+        border-bottom-left-radius: shape.border-bottom-left-radius;
+        border-bottom-right-radius: shape.border-bottom-right-radius;
+        tint: item.current ? Theme.on-primary-container : Theme.on-surface;
+        pressed: touch.pressed && !is-header;
+    }
+}
+
+component CardAction inherits Rectangle {
+    in property <string> icon;
+    in property <string> hint;
+    callback clicked();
+    width: 40px;
+    height: 40px;
+    border-radius: 20px;
+    background: Theme.surface-container-highest;
+    StateLayer {
+        border-radius: parent.border-radius;
+        hovered: touch.has-hover;
+        pressed: touch.pressed;
+    }
+    Icon {
+        x: 10px;
+        y: 10px;
+        icon: root.icon;
+        size: 20px;
+        color: Theme.on-surface;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        Hint { text: root.hint; }
+    }
+}
+
+// Artist card: a round picture that turns into a cookie under the pointer.
+component ArtistCard {
+    in property <Row> item;
+    in property <int> list;
+    in property <int> index;
+    width: 168px;
+
+    property <float> depth: touch.has-hover ? 0.1 : 0;
+    animate depth { duration: 350ms; easing: ease-out-back; }
+
+    VerticalLayout {
+        spacing: 10px;
+        Rectangle {
+            height: 168px;
+            Avatar {
+                size: 168px;
+                source: item.art;
+            }
+            if depth > 0.001: Path {
+                width: 168px;
+                height: 168px;
+                viewbox-width: 168;
+                viewbox-height: 168;
+                commands: Shapes.cutout(168, 12, depth, Motion.clock * 0.3);
+                fill: Theme.surface;
+                fill-rule: evenodd;
+            }
+        }
+        VerticalLayout {
+            TitleM {
+                text: item.title;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+            BodyS {
+                text: item.subtitle;
+                color: Theme.on-surface-variant;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Actions.row-activate(list, index); }
+    }
+}
+
+// Playlist card: the cover as an arch; under the pointer it rounds into a pill.
+component PlaylistCard {
+    in property <Row> item;
+    in property <int> list;
+    in property <int> index;
+    width: 168px;
+
+    property <length> bottom: touch.has-hover ? 84px : 24px;
+    animate bottom { duration: 400ms; easing: ease-out-back; }
+
+    VerticalLayout {
+        spacing: 10px;
+        Rectangle {
+            height: 196px;
+            border-top-left-radius: 84px;
+            border-top-right-radius: 84px;
+            border-bottom-left-radius: clamp(root.bottom, 0px, 84px);
+            border-bottom-right-radius: clamp(root.bottom, 0px, 84px);
+            clip: true;
+            background: item.tone == 0 ? Theme.primary-container
+                : item.tone == 1 ? Theme.secondary-container
+                : item.tone == 2 ? Theme.tertiary-container
+                : Theme.surface-container-highest;
+            if item.art.width == 0: Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                icon: Icons.library;
+                size: 56px;
+                color: Theme.on-surface-variant;
+            }
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: item.art;
+                image-fit: cover;
+            }
+        }
+        VerticalLayout {
+            TitleM {
+                text: item.title;
+                overflow: elide;
+            }
+            BodyS {
+                text: item.subtitle;
+                color: Theme.on-surface-variant;
+                overflow: elide;
+            }
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Actions.row-activate(list, index); }
+    }
+    // Own playlists: play, rename and delete over the cover while pointed at.
+    if item.kind == RowKind.local && touch.has-hover: HorizontalLayout {
+        x: 0;
+        y: 196px - 52px;
+        width: 168px;
+        height: 40px;
+        spacing: 4px;
+        alignment: center;
+        if item.has-tracks: CardAction {
+            icon: Icons.play;
+            hint: "Слушать";
+            clicked => { Actions.row-action(list, index, 0); }
+        }
+        CardAction {
+            icon: Icons.edit;
+            hint: "Переименовать";
+            clicked => { Actions.row-action(list, index, 1); }
+        }
+        CardAction {
+            icon: Icons.upload;
+            hint: "Экспорт в SoundCloud";
+            clicked => { Actions.row-action(list, index, 3); }
+        }
+        CardAction {
+            icon: Icons.delete;
+            hint: "Удалить";
+            clicked => { Actions.row-action(list, index, 2); }
+        }
+    }
+}
+
+// "Новый плейлист": the first tile of the playlists grid.
+component CreateTile {
+    width: 168px;
+    VerticalLayout {
+        spacing: 10px;
+        Rectangle {
+            height: 196px;
+            border-top-left-radius: 84px;
+            border-top-right-radius: 84px;
+            border-bottom-left-radius: 24px;
+            border-bottom-right-radius: 24px;
+            background: Theme.surface-container-low;
+            border-width: 2px;
+            border-color: Theme.primary;
+            StateLayer {
+                border-top-left-radius: 84px;
+                border-top-right-radius: 84px;
+                border-bottom-left-radius: 24px;
+                border-bottom-right-radius: 24px;
+                tint: Theme.primary;
+                hovered: touch.has-hover;
+                pressed: touch.pressed;
+            }
+            Rectangle {
+                width: 56px;
+                height: 56px;
+                border-radius: 28px;
+                background: Theme.primary;
+                Icon {
+                    x: 14px;
+                    y: 14px;
+                    icon: Icons.add;
+                    size: 28px;
+                    color: Theme.on-primary;
+                }
+            }
+        }
+        VerticalLayout {
+            TitleM {
+                text: "Новый плейлист";
+                color: Theme.primary-text;
+            }
+            BodyS {
+                text: "Пустой, на этом компьютере";
+                color: Theme.on-surface-variant;
+            }
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Actions.open-create(); }
+    }
+}
+
+// Artists and playlists as a grid of cards.
+export component CardGrid {
+    in property <Listing> listing;
+    // A "new playlist" tile goes first.
+    in property <bool> create;
+    // 168 px cards, 66 px apart across (five fill a 1104 px body), 20 px down.
+    FlexboxLayout {
+        spacing-horizontal: 66px;
+        spacing-vertical: 20px;
+        if root.create: CreateTile { }
+        for r[i] in listing.rows: Rectangle {
+            width: 168px;
+            height: r.kind == RowKind.user ? 168px + 10px + 40px : 196px + 10px + 40px;
+            if r.kind == RowKind.user: ArtistCard {
+                item: r;
+                list: listing.list;
+                index: i;
+            }
+            if r.kind != RowKind.user: PlaylistCard {
+                item: r;
+                list: listing.list;
+                index: i;
+            }
+        }
+    }
+}
+
+// Rows of a listing, 2px apart.
+export component Rows {
+    in property <Listing> listing;
+    in property <bool> compact;
+    VerticalLayout {
+        spacing: 2px;
+        for r[i] in listing.rows: RowView {
+            item: r;
+            list: listing.list;
+            index: i;
+            first: i == 0 || listing.rows[i - 1].kind == RowKind.header;
+            last: i == listing.rows.length - 1 || listing.rows[i + 1].kind == RowKind.header;
+            compact: root.compact;
+            row-height: root.compact ? 60px : Prefs.row-height * 1px;
+        }
+    }
+}
+
+// A listing with its loading, error, empty and "show more" states.
+export component ListingView {
+    in property <Listing> listing;
+    in property <bool> compact;
+    // Playlists page: a "new playlist" tile leads the grid, even when it's empty.
+    in property <bool> create;
+    // What Actions.retry gets from the error's button; empty: no button.
+    in property <string> retry;
+    // While loading, placeholder rows instead of the spinner line.
+    in property <bool> skeleton;
+    // Artists and playlists show as cards, tracks as rows.
+    property <bool> grid: !compact && listing.rows.length > 0 && (listing.rows[0].kind == RowKind.playlist || listing.rows[0].kind == RowKind.user);
+    property <bool> loading: listing.status == Status.loading || listing.status == Status.idle;
+    VerticalLayout {
+        spacing: 12px;
+        if loading && !skeleton: LoadingBlock {
+            text: listing.message != "" ? listing.message : "Загружаем…";
+        }
+        // Seven 72 px rows of the segmented list, outer corners 24, inner 6.
+        if loading && skeleton: VerticalLayout {
+            spacing: 2px;
+            for i in 7: Rectangle {
+                height: 72px;
+                border-top-left-radius: i == 0 ? 24px : 6px;
+                border-top-right-radius: i == 0 ? 24px : 6px;
+                border-bottom-left-radius: i == 6 ? 24px : 6px;
+                border-bottom-right-radius: i == 6 ? 24px : 6px;
+                background: Theme.surface-container-low;
+            }
+        }
+        if listing.status == Status.failed: ErrorBox {
+            text: listing.message;
+            action: root.retry != "" ? "Повторить" : "";
+            clicked => { Actions.retry(root.retry); }
+        }
+        if listing.status == Status.ready && listing.rows.length == 0 && !create: BodyM {
+            text: listing.empty;
+            color: Theme.on-surface-variant;
+            wrap: word-wrap;
+        }
+        if listing.status == Status.ready && (grid || create): CardGrid {
+            listing: listing;
+            create: root.create;
+        }
+        if listing.status == Status.ready && listing.rows.length > 0 && !grid && !create: Rows {
+            listing: listing;
+            compact: root.compact;
+        }
+        if listing.error != "": ErrorBox {
+            text: listing.error;
+            action: root.retry != "" ? "Повторить" : "";
+            clicked => { Actions.retry(root.retry); }
+        }
+        if listing.loading-more: LoadingBlock {
+            text: "Загружаем ещё…";
+        }
+        if listing.more && !listing.loading-more: HorizontalLayout {
+            alignment: start;
+            Button {
+                kind: ButtonKind.tonal;
+                text: "Показать ещё";
+                clicked => { Actions.load-more(); }
+            }
+        }
+    }
+}
+
+export component PlayButtons {
+    in property <int> list;
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        Button {
+            size: ButtonSize.medium;
+            icon: Icons.play;
+            text: "Слушать";
+            clicked => { Actions.play-list(list); }
+        }
+        Button {
+            size: ButtonSize.medium;
+            kind: ButtonKind.tonal;
+            icon: Icons.shuffle;
+            text: "Перемешать";
+            clicked => { Actions.shuffle-list(list); }
+        }
+    }
+}
+
+// Carousel item: the cover masked to its slot, then the title (up to two lines) and
+// the artist under it.
+component CardView {
+    in property <Card> card;
+    in property <int> list;
+    in property <int> index;
+    in property <length> slot-width;
+    in property <length> cover-height;
+
+    property <color> title-color: card.current ? Theme.primary-text : Theme.on-surface;
+
+    cover-box := Rectangle {
+        x: 0;
+        y: 0;
+        width: root.slot-width;
+        height: root.cover-height;
+        border-radius: 28px;
+        clip: true;
+        background: card.tone == 0 ? Theme.primary-container
+            : card.tone == 1 ? Theme.secondary-container
+            : card.tone == 2 ? Theme.tertiary-container
+            : Theme.surface-container-highest;
+        if card.art.width == 0: Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            icon: Icons.note;
+            size: 48px;
+            color: Theme.on-surface-variant;
+        }
+        // The square image is as wide as the slot's longer side, centered.
+        Image {
+            property <length> side: max(parent.width, parent.height);
+            x: (parent.width - side) / 2;
+            y: (parent.height - side) / 2;
+            width: side;
+            height: side;
+            source: parent.width > root.cover-height ? card.art-large : card.art;
+            image-fit: cover;
+        }
+        StateLayer {
+            border-radius: parent.border-radius;
+            hovered: touch.has-hover;
+            pressed: touch.pressed;
+        }
+        // 44 px badge 12 px in from the corner; too narrow slots get none.
+        if parent.width >= 56px && (card.loading || card.current || touch.has-hover): Rectangle {
+            x: max(parent.width - 56px, (parent.width - 44px) / 2);
+            y: parent.height - 56px;
+            width: 44px;
+            height: 44px;
+            border-radius: 22px;
+            background: card.loading ? Theme.surface-container-highest : Theme.primary;
+            if card.loading: LoadingIndicator {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                size: 30px;
+            }
+            if !card.loading && card.playing: Equalizer {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                color: Theme.on-primary;
+            }
+            if !card.loading && !card.playing: Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                icon: Icons.play;
+                size: 22px;
+                color: Theme.on-primary;
+            }
+        }
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Actions.row-activate(list, index); }
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                    Actions.row-menu(list, index, cover-box.absolute-position.x + self.mouse-x, cover-box.absolute-position.y + self.mouse-y);
+                }
+            }
+        }
+    }
+
+    // Wrapped to the slot, but never narrower than a regular item: an item leaving at
+    // the start edge gets cut off rather than reflowed.
+    Rectangle {
+        x: 0;
+        y: root.cover-height + 8px;
+        width: root.slot-width;
+        height: 60px;
+        clip: true;
+        VerticalLayout {
+            x: 0;
+            y: 0;
+            width: max(root.slot-width, 152px);
+            alignment: start;
+            spacing: 2px;
+            title := TitleS {
+                text: card.title;
+                color: title-color;
+                wrap: word-wrap;
+                overflow: elide;
+                max-lines: 2;
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Actions.row-open(list, index); }
+                }
+            }
+            BodyS {
+                text: card.artist;
+                color: Theme.on-surface-variant;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+// M3 multi-browse carousel: the first slot is large, the item sliding into it grows
+// while the one leaving it shrinks. The mouse wheel scrolls it sideways.
+export component Carousel inherits Rectangle {
+    in property <[Card]> cards;
+    in property <int> list;
+
+    // Sizes follow the settings: the cover height, and whether the first slot is wide.
+    property <length> cover-height: Prefs.carousel-height * 1px;
+    property <length> small-w: round(152 * Prefs.carousel-height / 192) * 1px;
+    property <length> large-w: Prefs.wide-first ? round(336 * Prefs.carousel-height / 192) * 1px : small-w;
+    property <length> gap: 16px;
+    property <length> step: small-w + gap;
+    property <length> max-offset: max(0px, (cards.length - 1) * step + large-w - self.width);
+    in-out property <length> target: 0;
+    property <length> offset: min(target, max-offset);
+    animate offset { duration: 220ms; easing: ease-out; }
+
+    height: cover-height + 68px;
+    clip: true;
+
+    // Where an item whose unmasked center is at `u` is drawn, between the keylines:
+    // one slot past the start edge, the large first slot, then the regular slots.
+    pure function center-of(u: length) -> length {
+        let half = small-w / 2;
+        if u <= half - step {
+            return -gap - half + (u - (half - step));
+        }
+        if u <= half {
+            return (-gap - half) + (large-w / 2 + gap + half) * ((u - (half - step)) / step);
+        }
+        if u <= half + step {
+            return large-w / 2 + (large-w / 2 + gap + half) * ((u - half) / step);
+        }
+        return large-w + gap + half + (u - (half + step));
+    }
+    pure function width-of(u: length) -> length {
+        let half = small-w / 2;
+        if u <= half - step || u > half + step {
+            return small-w;
+        }
+        if u <= half {
+            return small-w + (large-w - small-w) * ((u - (half - step)) / step);
+        }
+        return large-w + (small-w - large-w) * ((u - half) / step);
+    }
+
+    // The wheel's pace decides who scrolls: slow and medium spins move the carousel,
+    // only a really fast spin (notches averaging under ~25 ms apart, from the third
+    // notch on) is meant for the page. A spin is one gesture until the wheel rests for
+    // 300 ms; once it turns out fast, the carousel gives back what it moved and lets the
+    // page scroll for the rest.
+    property <duration> last-scroll;
+    property <bool> page-gesture;
+    property <length> gesture-start;
+    property <int> notches;
+    property <duration> average-gap;
+
+    TouchArea {
+        scroll-event(event) => {
+            let now = animation-tick();
+            let gap = now - root.last-scroll;
+            root.last-scroll = now;
+            if max-offset <= 0 {
+                return reject;
+            }
+            // Sideways scrolling (touchpads, tilt wheels) always means the carousel.
+            if abs(event.delta-y) >= abs(event.delta-x) {
+                if gap > 300ms {
+                    root.page-gesture = false;
+                    root.gesture-start = root.target;
+                    root.notches = 1;
+                } else {
+                    root.notches += 1;
+                    root.average-gap = root.notches == 2 ? gap : (root.average-gap + gap) / 2;
+                    if !root.page-gesture && root.notches >= 3 && root.average-gap < 25ms {
+                        root.page-gesture = true;
+                        root.target = root.gesture-start;
+                    }
+                }
+                if root.page-gesture {
+                    return reject;
+                }
+            }
+            let delta = event.delta-x + event.delta-y;
+            let next = clamp(root.target - delta, 0, max-offset);
+            // At either end the wheel goes back to scrolling the page.
+            if next == root.target {
+                return reject;
+            }
+            root.target = next;
+            return accept;
+        }
+    }
+
+    for c[i] in cards: CardView {
+        property <length> u: root.small-w / 2 + i * root.step - root.offset;
+        property <length> w: root.width-of(u);
+        x: root.center-of(u) - w / 2;
+        y: 0;
+        width: w;
+        height: root.height;
+        slot-width: w;
+        cover-height: root.cover-height;
+        card: c;
+        list: root.list;
+        index: i;
+        visible: self.x < root.width && self.x + w > 0;
+    }
+}
+
+// "Продолжить слушать": a 300 px poster tile in primary. The cover is a 390 px cookie
+// bleeding off the top right corner (turning while the track plays), the title and
+// artist stack from (32, 28), the ink play toggle and the track's waveform sit at y 208.
+component HeroTile inherits Rectangle {
+    in property <Hero> hero;
+    border-radius: 40px;
+    background: Theme.primary;
+    clip: true;
+
+    property <length> art-x: self.width - 350px;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Actions.hero-open(); }
+    }
+    StateLayer {
+        border-radius: parent.border-radius;
+        tint: Theme.on-primary;
+        hovered: touch.has-hover;
+        pressed: touch.pressed;
+    }
+    Artwork {
+        x: root.art-x;
+        y: -45px;
+        size: 390px;
+        source: hero.art;
+        tone: hero.tone;
+        active: true;
+        lobes: 12;
+        spinning: hero.playing;
+        spin-image: false;
+        backdrop: Theme.primary;
+    }
+    if hero.playing: Rectangle {
+        x: root.art-x - 34px;
+        y: 192px;
+        width: 96px;
+        height: 96px;
+        Glyph {
+            width: 96px;
+            height: 96px;
+            shape: Glyphs.softburst;
+            color: Theme.lime;
+        }
+        Equalizer {
+            x: 34px;
+            y: 35px;
+            scale: 1.6;
+            color: Theme.on-lime;
+        }
+    }
+
+    BodyM {
+        x: 32px;
+        y: 26px;
+        text: "ПРОДОЛЖИТЬ СЛУШАТЬ";
+        color: Theme.on-primary;
+        letter-spacing: 0.4px;
+    }
+    VerticalLayout {
+        x: 32px;
+        y: 50px;
+        width: max(120px, root.art-x - 40px);
+        height: 150px;
+        alignment: start;
+        spacing: 6px;
+        DisplayM {
+            text: hero.title;
+            color: Theme.on-primary;
+            wrap: word-wrap;
+            overflow: elide;
+            max-lines: 2;
+        }
+        TitleL {
+            text: hero.artist;
+            color: Theme.on-primary;
+            overflow: elide;
+        }
+    }
+    HorizontalLayout {
+        x: 32px;
+        y: 208px;
+        height: 64px;
+        spacing: 14px;
+        PlayToggle {
+            size: 64px;
+            playing: hero.playing;
+            fill: Theme.on-primary;
+            ink: Theme.primary;
+            clicked => { Actions.hero-play(); }
+        }
+        if hero.current: WaveBars {
+            y: (parent.height - self.height) / 2;
+            width: 212px;
+            height: 56px;
+            key: AppState.current-wave-key;
+            progress: AppState.progress;
+            played: Theme.on-primary;
+            rest: Theme.on-primary.with-alpha(0.28);
+            seek(fraction) => { Actions.seek(fraction); }
+        }
+    }
+}
+
+// Small poster tile of the bento (142 px): flat color, a big shape bleeding off the
+// right edge (children), a headline at (24, y) and a Body/M line at (24, 102).
+component PosterTile inherits Rectangle {
+    in property <string> line;
+    in property <color> fill;
+    in property <color> ink;
+    callback clicked();
+    height: 142px;
+    border-radius: 32px;
+    background: fill;
+    clip: true;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    StateLayer {
+        border-radius: parent.border-radius;
+        tint: root.ink;
+        hovered: touch.has-hover;
+        pressed: touch.pressed;
+    }
+    @children
+    BodyM {
+        x: 24px;
+        y: 102px;
+        width: root.width - 160px;
+        text: root.line;
+        color: root.ink;
+        overflow: elide;
+    }
+}
+
+// Home bento: the hero, and a radio and a likes tile (364 px) beside it.
+export component HeroBento {
+    in property <Hero> hero;
+    height: 300px;
+    HorizontalLayout {
+        spacing: 16px;
+        HeroTile {
+            horizontal-stretch: 1;
+            min-width: 520px;
+            hero: root.hero;
+        }
+        if Prefs.home-tiles: VerticalLayout {
+            width: 364px;
+            spacing: 16px;
+            PosterTile {
+                line: "Похоже на «" + hero.title + "»";
+                fill: Theme.lime;
+                ink: Theme.on-lime;
+                clicked => { Actions.hero-radio(); }
+                Glyph {
+                    x: parent.width - 136px;
+                    y: -10px;
+                    width: 164px;
+                    height: 164px;
+                    shape: Glyphs.burst;
+                    color: Theme.on-lime;
+                }
+                Icon {
+                    x: parent.width - 136px + 52px;
+                    y: 42px;
+                    icon: Icons.radio;
+                    size: 60px;
+                    color: Theme.lime;
+                }
+                DisplayXS {
+                    x: 24px;
+                    y: 22px;
+                    text: "Радио\nпо треку";
+                    color: Theme.on-lime;
+                }
+            }
+            PosterTile {
+                line: "лайков на этом компьютере";
+                fill: Theme.pink;
+                ink: Theme.on-pink;
+                clicked => { Actions.navigate(2); }
+                Glyph {
+                    x: parent.width - 150px;
+                    y: 6px;
+                    width: 176px;
+                    height: 160px;
+                    shape: Glyphs.heart;
+                    color: Theme.on-pink;
+                }
+                DisplayM {
+                    x: 24px;
+                    y: 18px;
+                    text: AppState.likes-count;
+                    color: Theme.on-pink;
+                }
+            }
+        }
+    }
+}
+
+// Back arrow at the top of a pushed page.
+export component BackButton {
+    height: 44px;
+    HorizontalLayout {
+        alignment: start;
+        IconButton {
+            icon: Icons.back;
+            hint: "Назад";
+            clicked => { Actions.back(); }
+        }
+    }
+}
+
+// Section heading with an optional text button at the end.
+export component SectionHeader {
+    in property <string> title;
+    in property <string> action;
+    callback clicked();
+    height: 40px;
+    HorizontalLayout {
+        DisplayXS {
+            text: root.title;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        if action != "": Button {
+            y: (parent.height - self.height) / 2;
+            kind: ButtonKind.text;
+            text: root.action;
+            clicked => { root.clicked(); }
+        }
+    }
+}

@@ -1,0 +1,63 @@
+# Rust application: Cargo.lock is intentionally tracked.
+/target/
+/dist/
+/build/
+/out/
+**/*.rs.bk
+
+# Local account data, cookies and diagnostics.
+auth.json
+library.json
+client_id.txt
+musixmatch_token.json
+*cookies*.sqlite*
+*.log
+/probe*.wav
+
+# Environment files and private credentials.
+.env
+.env.*
+!.env.example
+!.env.sample
+*.pem
+*.key
+*.pfx
+*.p12
+credentials.json
+secrets.json
+
+# Local agent configuration and task notes.
+/.claude/
+/.freebuff/
+/.codex/
+/.agents/
+/.aws/
+/AGENT.md
+/AGENTS.md
+/task.txt
+
+# Editor, OS and Python caches.
+/.idea/
+/.vscode/
+.vs/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.tmp
+*.temp
+*.swp
+*~
+
+# Compiled Windows artifacts.
+*.exe
+*.dll
+*.pdb
+*.ilk
+*.obj
+*.rlib
+*.rmeta

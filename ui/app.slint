@@ -1,0 +1,2178 @@
+// The window: custom title bar, navigation rail, search header, the page, the player
+// bar, the queue panel, the full-window player and the overlays.
+
+// Unbounded ships inside the executable, one static file per weight (Slint picks a face
+// by weight class; it doesn't drive a variable font's weight axis). Cut from the Google
+// Fonts variable font, Latin and Cyrillic only, with the line box tightened to 1.1 em
+// and the capitals centered in it (Slint has no line-height). The interface text is
+// Google Sans, cut the same way (weights 400–700) and renamed "Google Sans App" so a
+// system-installed copy can't shadow it.
+import "fonts/Unbounded-Regular.ttf";
+import "fonts/Unbounded-Medium.ttf";
+import "fonts/Unbounded-SemiBold.ttf";
+import "fonts/Unbounded-Bold.ttf";
+import "fonts/Unbounded-ExtraBold.ttf";
+import "fonts/Unbounded-Black.ttf";
+import "fonts/GoogleSansApp-Regular.ttf";
+import "fonts/GoogleSansApp-Medium.ttf";
+import "fonts/GoogleSansApp-SemiBold.ttf";
+import "fonts/GoogleSansApp-Bold.ttf";
+import { Theme, Type, Shape, Motion, Shapes, Prefs } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Glyphs } from "glyphs.slint";
+import { SetArt } from "settings-art.slint";
+import { AppState, Actions, PageKind, DialogKind, Status, RowKind } from "state.slint";
+import {
+    Icon, Button, ButtonKind, IconButton, PlayToggle, NavItem, CaptionButton, MenuItem,
+    WavyProgress, Slider, Switch, Logo, SearchBar, TextField, Artwork, Cover, LinkText,
+    LoadingIndicator, LoadingBlock, EmptyMessage, SourceChip, Scrollbar, CornerBadge,
+    StateLayer, Hint, WaveBars, Glyph, ButtonSize, Cookie,
+} from "m3.slint";
+import { Rows } from "rows.slint";
+import { DisplayXL, DisplayS, DisplayXS, HeadlineS, TitleL, BodyL, LabelL, TitleM, TitleS, BodyM, BodyS, LabelM, LabelMEm, LabelS, LabelLEm } from "text.slint";
+import {
+    HomePage, SearchPage, CollectionListPage, ArtistPage, CollectionPage, PlaylistsPage,
+    TrackPage, OnboardingPage,
+} from "pages.slint";
+import { SettingsPage } from "settings.slint";
+
+export { Theme, Type, Prefs, Shapes, Motion, AppState, Actions, Icons }
+
+// The window has no frame: dragging an empty spot moves it, a double click maximizes.
+component DragArea inherits TouchArea {
+    pointer-event(event) => {
+        if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+            Actions.window-drag();
+        }
+    }
+    double-clicked => { Actions.window-maximize(); }
+}
+
+// Standard Windows window caption buttons (minimize, maximize, close).
+component Caption {
+    in property <length> item-height: 38px;
+    HorizontalLayout {
+        spacing: 0px;
+        CaptionButton {
+            height: root.item-height;
+            icon: Icons.minimize;
+            hint: "Свернуть";
+            clicked => { Actions.window-minimize(); }
+        }
+        CaptionButton {
+            height: root.item-height;
+            icon: AppState.maximized ? Icons.restore : Icons.maximize;
+            hint: AppState.maximized ? "Восстановить" : "Развернуть";
+            clicked => { Actions.window-maximize(); }
+        }
+        CaptionButton {
+            height: root.item-height;
+            icon: Icons.close;
+            danger: true;
+            hint: "Закрыть";
+            clicked => { Actions.window-close(); }
+        }
+    }
+}
+
+// Top window titlebar: draggable strip with title and window control buttons.
+component TitleBar inherits Rectangle {
+    height: 38px;
+    background: Theme.surface-container-lowest;
+
+    // Drag area over the full strip to move/maximize the window
+    DragArea {
+        width: parent.width;
+        height: parent.height;
+    }
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 0px;
+
+        // Window title (no logo, larger clean text)
+        Text {
+            text: "SC Desktop";
+            color: Theme.on-surface;
+            font-size: 14px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+
+        // Draggable empty space across the title bar
+        DragArea {
+            horizontal-stretch: 1;
+            height: parent.height;
+        }
+
+        // Window control buttons flush with the top-right corner
+        Caption {
+            item-height: parent.height;
+        }
+    }
+}
+
+component Rail inherits Rectangle {
+    width: 88px;
+
+    // One indicator for the whole rail that travels between destinations: its leading
+    // edge races ahead and the trailing edge catches up with a spring, so the pill
+    // stretches like a drop on its way and snaps back into shape.
+    // Padding 8, a 64 px logo block, then 56 px items 12 px apart.
+    property <length> first-item: 8px + 64px + 12px;
+    property <length> step: 56px + 12px;
+    property <length> target: first-item + clamp(AppState.tab, 0, 4) * step;
+    property <length> lead: target;
+    animate lead { duration: 220ms; easing: cubic-bezier(0.2, 0, 0, 1); }
+    property <length> trail: target;
+    animate trail { duration: 560ms; easing: cubic-bezier(0.3, 1.5, 0.5, 1); }
+    if AppState.tab >= 0 && AppState.tab <= 4: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: min(lead, trail);
+        width: 64px - min(12px, abs(lead - trail) / 10);
+        height: 36px + abs(lead - trail);
+        border-radius: 18px;
+        background: Theme.primary;
+    }
+
+    // Settings at the bottom: filled while open.
+    IconButton {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - 8px - self.height;
+        size: 44px;
+        icon: SetArt.icon-settings;
+        toggle: true;
+        selected: AppState.page == PageKind.settings;
+        hint: "Настройки";
+        clicked => { Actions.open-settings(-1); }
+    }
+
+    VerticalLayout {
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 12px;
+        alignment: start;
+        HorizontalLayout {
+            alignment: center;
+            height: 64px;
+            Logo { size: 48px; y: 4px; }
+        }
+        for item[i] in [
+            { icon: Icons.home, selected: Icons.home-filled, label: "Главная" },
+            { icon: Icons.search, selected: Icons.search, label: "Поиск" },
+            { icon: Icons.heart, selected: Icons.heart-filled, label: "Лайки" },
+            { icon: Icons.library, selected: Icons.library-filled, label: "Плейлисты" },
+            { icon: Icons.history, selected: Icons.history-filled, label: "Недавнее" },
+        ]: HorizontalLayout {
+            alignment: center;
+            NavItem {
+                icon: item.icon;
+                selected-icon: item.selected;
+                label: item.label;
+                selected: AppState.tab == i;
+                own-indicator: false;
+                clicked => { Actions.navigate(i); }
+            }
+        }
+    }
+}
+
+// The playing track's waveform in the dock.
+component DockWave inherits WaveBars {
+    height: Prefs.wave-dock-height * 1px;
+    min-width: 120px;
+    key: AppState.current-wave-key;
+}
+// Volume in the dock: a 72×20 split track (8 px bars, 3 px handle).
+component VolumeSlider {
+    in property <float> value;
+    in property <color> rest: Theme.surface-container-highest;
+    callback changed(float);
+    width: 72px;
+    height: 20px;
+
+    property <length> handle-x: 2px + (self.width - 7px) * clamp(value, 0, 1);
+
+    if handle-x > 2px: Rectangle {
+        x: 0;
+        y: 6px;
+        width: handle-x - 2px;
+        height: 8px;
+        border-top-left-radius: 4px;
+        border-bottom-left-radius: 4px;
+        border-top-right-radius: 2px;
+        border-bottom-right-radius: 2px;
+        background: Theme.primary;
+    }
+    Rectangle {
+        x: handle-x;
+        width: 3px;
+        height: 20px;
+        border-radius: 2px;
+        background: Theme.primary;
+    }
+    if root.width - handle-x - 5px > 0: Rectangle {
+        x: handle-x + 5px;
+        y: 6px;
+        width: root.width - handle-x - 5px;
+        height: 8px;
+        border-top-left-radius: 2px;
+        border-bottom-left-radius: 2px;
+        border-top-right-radius: 4px;
+        border-bottom-right-radius: 4px;
+        background: root.rest;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.changed(clamp(self.mouse-x / root.width, 0, 1));
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.changed(clamp(self.mouse-x / root.width, 0, 1));
+            }
+        }
+        scroll-event(event) => {
+            if !Prefs.volume-wheel {
+                return reject;
+            }
+            root.changed(clamp(root.value + (event.delta-y > 0 ? Prefs.volume-step : -Prefs.volume-step), 0, 1));
+            accept
+        }
+    }
+}
+
+// The dock's cover, cut in Rust (transparent outside the shape): a squircle while
+// paused, a cookie-9 turning while playing; the two crossfade with a little pop.
+component DockCover {
+    width: 64px;
+    height: 64px;
+    property <float> on: AppState.playing ? 1 : 0;
+    animate on { duration: 300ms; easing: ease-out; }
+    // The turn holds on pause and goes on from there.
+    property <float> spin-start;
+    property <float> held;
+    property <float> spun: AppState.playing && Prefs.spin ? Motion.clock - spin-start : held;
+    property <bool> playing: AppState.playing && Prefs.spin;
+    changed playing => {
+        if playing {
+            spin-start = Motion.clock - held;
+        } else {
+            held = Motion.clock - spin-start;
+        }
+    }
+    if AppState.art-dock-square.width == 0: Rectangle {
+        border-radius: 19px;
+        background: AppState.tone == 0 ? Theme.primary-container
+            : AppState.tone == 1 ? Theme.secondary-container
+            : AppState.tone == 2 ? Theme.tertiary-container
+            : Theme.surface-container-highest;
+        Icon {
+            x: 18px;
+            y: 18px;
+            icon: Icons.note;
+            size: 28px;
+        }
+    }
+    Image {
+        width: 64px;
+        height: 64px;
+        source: AppState.art-dock-square;
+        opacity: 1 - on;
+    }
+    Image {
+        property <float> pop: 0.92 + 0.08 * on;
+        x: (64px - self.width) / 2;
+        y: (64px - self.height) / 2;
+        width: 64px * pop;
+        height: 64px * pop;
+        source: AppState.art-dock-cookie;
+        opacity: on;
+        transform-rotation: mod(spun / max(Prefs.spin-period, 1) * 6.2832, 6.2832) * 1rad;
+    }
+}
+// The dock: an 84 px pill floating 8 px above the window's bottom edge.
+component PlayerBar inherits Rectangle {
+    pure function clock(ms: float) -> string {
+        let total = floor(max(ms, 0) / 1000);
+        let minutes = floor(total / 60);
+        let seconds = mod(total, 60);
+        return minutes + ":" + (seconds < 10 ? "0" : "") + seconds;
+    }
+    height: Prefs.dock-height * 1px;
+    border-radius: Prefs.dock-radius < 0 ? self.height / 2 : Prefs.dock-radius * 1px;
+    background: Prefs.dock-tonal ? Theme.secondary-container : Theme.surface-container-high;
+
+    // A track that could not be opened: the error in place of the cover, what went
+    // wrong, and "retry".
+    property <bool> failed: !AppState.has-current && !AppState.loading && AppState.error != "";
+    if !AppState.has-current: HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 18px;
+        spacing: 16px;
+        Rectangle { width: 4px; }
+        Rectangle {
+            width: 64px;
+            if AppState.loading: LoadingIndicator {
+                x: 6px;
+                y: (parent.height - self.height) / 2;
+                size: 52px;
+            }
+            if !AppState.loading: Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 64px;
+                height: 64px;
+                border-radius: 32px;
+                background: root.failed ? Theme.error-container : Theme.surface-container-highest;
+                Icon {
+                    x: 18px;
+                    y: 18px;
+                    icon: root.failed ? Icons.error : Icons.note;
+                    color: root.failed ? Theme.on-error-container : Theme.on-surface-variant;
+                    size: 28px;
+                }
+            }
+        }
+        if root.failed: VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            TitleM {
+                text: "Не удалось открыть поток";
+                overflow: elide;
+            }
+            BodyM {
+                text: AppState.error;
+                color: Theme.error;
+                overflow: elide;
+            }
+        }
+        if root.failed: Button {
+            y: (parent.height - self.height) / 2;
+            kind: ButtonKind.tonal;
+            icon: Icons.refresh;
+            text: "Повторить";
+            clicked => { Actions.retry("playback"); }
+        }
+        if !AppState.loading && !root.failed: TitleM {
+            horizontal-stretch: 1;
+            text: "Выберите трек, чтобы начать";
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if AppState.loading: VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            TitleM {
+                text: "Загружаем трек…";
+                overflow: elide;
+            }
+            BodyM {
+                text: AppState.status;
+                color: Theme.on-surface-variant;
+                overflow: elide;
+            }
+        }
+        if AppState.loading && AppState.error != "": BodyM {
+            max-width: 420px;
+            text: AppState.error;
+            color: Theme.error;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        IconButton {
+            y: (parent.height - self.height) / 2;
+            size: 36px;
+            icon: Icons.queue;
+            toggle: true;
+            selected: AppState.queue-open;
+            hint: "Очередь";
+            clicked => { Actions.toggle-queue(); }
+        }
+    }
+
+    if AppState.has-current: HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 18px;
+        spacing: 16px;
+
+        // Cover (squircle, a turning cookie while playing), title and artist, like.
+        HorizontalLayout {
+            width: 300px;
+            spacing: 12px;
+            Rectangle {
+                width: 64px;
+                DockCover {
+                    y: (parent.height - self.height) / 2;
+                }
+
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Actions.open-player(true); }
+                    Hint { text: "Открыть плеер на весь экран"; }
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                LinkText {
+                    height: 24px;
+                    text: AppState.title;
+                    font-size: 16px;
+                    font-weight: 600;
+                    hint: "Открыть трек";
+                    clicked => { Actions.open-current-track(); }
+                }
+                LinkText {
+                    height: 20px;
+                    text: AppState.artist-name;
+                    color: Theme.on-surface-variant;
+                    font-size: 14px;
+                    hint: "Открыть артиста";
+                    clicked => { Actions.open-current-artist(); }
+                }
+            }
+            if Prefs.dock-like: IconButton {
+                y: (parent.height - self.height) / 2;
+                size: 36px;
+                icon: AppState.liked ? Icons.heart-filled : Icons.heart;
+                accent: AppState.liked;
+                clicked => {
+                    Actions.heart-at(self.absolute-position.x + 18px, self.absolute-position.y + 18px);
+                    Actions.like-current();
+                }
+            }
+        }
+
+        // Transport.
+        HorizontalLayout {
+            spacing: 2px;
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                size: 44px;
+                icon: Icons.previous;
+                hint: "Предыдущий";
+                clicked => { Actions.previous(); }
+            }
+            PlayToggle {
+                y: (parent.height - self.height) / 2;
+                size: 64px;
+                playing: AppState.playing;
+                hint: "Пробел";
+                clicked => { Actions.toggle-playback(); }
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                size: 44px;
+                icon: Icons.next;
+                hint: "Следующий";
+                clicked => { Actions.next(); }
+            }
+        }
+
+        // Waveform with times.
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            spacing: 10px;
+            if Prefs.dock-time: LabelMEm {
+                text: AppState.position-text;
+                color: Theme.on-surface-variant;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+                min-width: 120px;
+                dock-wave := DockWave {
+                    y: (parent.height - self.height) / 2;
+                    width: parent.width;
+                    progress: AppState.progress;
+                    seek(fraction) => { Actions.seek(fraction); }
+                }
+                // Where a click would land: the time and how far into the track.
+                if dock-wave.hover >= 0 && AppState.duration-ms > 0: Rectangle {
+                    property <length> w: seek-tip.preferred-width + 24px;
+                    x: clamp(parent.width * dock-wave.hover - w / 2, 0, parent.width - w);
+                    y: dock-wave.y - 44px;
+                    width: w;
+                    height: 32px;
+                    border-radius: 8px;
+                    background: Theme.inverse-surface;
+                    seek-tip := LabelM {
+                        x: 12px;
+                        height: parent.height;
+                        text: root.clock(AppState.duration-ms * dock-wave.hover) + " — " + round(dock-wave.hover * 100) + " %";
+                        color: Theme.inverse-on-surface;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+            if Prefs.dock-time: LabelMEm {
+                text: AppState.duration-text;
+                color: Theme.on-surface-variant;
+                vertical-alignment: center;
+            }
+        }
+
+        // Error, modes, volume, queue, full-window player.
+        HorizontalLayout {
+            spacing: 0;
+            if AppState.error != "": BodyM {
+                max-width: 220px;
+                text: AppState.error;
+                color: Theme.error;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            if Prefs.dock-shuffle: IconButton {
+                y: (parent.height - self.height) / 2;
+                size: 36px;
+                icon: Icons.shuffle;
+                accent: AppState.shuffle;
+                hint: "Перемешать";
+                clicked => { Actions.toggle-shuffle(); }
+            }
+            if Prefs.dock-repeat: Rectangle {
+                width: 36px;
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    size: 36px;
+                    icon: Icons.repeat;
+                    accent: AppState.repeat != 0;
+                    hint: AppState.repeat == 0 ? "Повтор выключен" : AppState.repeat == 1 ? "Повтор очереди" : "Повтор трека";
+                    clicked => { Actions.cycle-repeat(); }
+                }
+                if AppState.repeat == 2: CornerBadge {
+                    x: parent.width - 12px;
+                    y: (parent.height - 36px) / 2;
+                    text: "1";
+                }
+            }
+            if Prefs.dock-volume: HorizontalLayout {
+                padding-left: 6px;
+                padding-right: 6px;
+                spacing: 6px;
+                Icon {
+                    y: (parent.height - self.height) / 2;
+                    icon: Icons.volume;
+                    size: 20px;
+                }
+                VolumeSlider {
+                    y: (parent.height - self.height) / 2;
+                    value: AppState.volume;
+                    changed(value) => { Actions.set-volume(value); }
+                }
+            }
+            if Prefs.dock-queue: IconButton {
+                y: (parent.height - self.height) / 2;
+                size: 36px;
+                icon: Icons.queue;
+                accent: AppState.queue-open;
+                hint: "Очередь";
+                clicked => { Actions.toggle-queue(); }
+            }
+            if Prefs.dock-expand: IconButton {
+                y: (parent.height - self.height) / 2;
+                size: 36px;
+                icon: Icons.expand;
+                hint: "Плеер на весь экран";
+                clicked => { Actions.open-player(true); }
+            }
+        }
+    }
+}
+
+// Queue panel (368 px, padded 16, sections 12 apart): the heading with close, a primary
+// "now playing" card with the cover as a turning cookie, the autoplay switch row, then
+// "Далее" and the queue as compact rows.
+component QueuePanel inherits Rectangle {
+    background: Theme.surface-container-low;
+    border-radius: 32px;
+    clip: true;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+        HorizontalLayout {
+            height: 44px;
+            DisplayS {
+                horizontal-stretch: 1;
+                text: "Очередь";
+                vertical-alignment: center;
+            }
+            IconButton {
+                y: 0;
+                size: 44px;
+                icon: Icons.close;
+                hint: "Закрыть";
+                clicked => { Actions.toggle-queue(); }
+            }
+        }
+        if AppState.has-current: Rectangle {
+            height: 136px;
+            border-radius: 28px;
+            background: Theme.primary;
+            clip: true;
+            Artwork {
+                x: parent.width - 152px;
+                y: -6px;
+                size: 148px;
+                source: AppState.art;
+                tone: AppState.tone;
+                active: true;
+                lobes: 12;
+                spinning: AppState.playing;
+                spin-image: false;
+                backdrop: Theme.primary;
+            }
+            LabelS {
+                x: 16px;
+                y: 14px;
+                text: "СЕЙЧАС ИГРАЕТ";
+                color: Theme.on-primary;
+            }
+            DisplayXS {
+                x: 16px;
+                y: 34px;
+                width: parent.width - 32px - 140px;
+                text: AppState.title;
+                color: Theme.on-primary;
+                wrap: word-wrap;
+                overflow: elide;
+                max-lines: 2;
+            }
+            BodyM {
+                x: 16px;
+                y: 92px;
+                width: parent.width - 32px - 140px;
+                text: AppState.artist-name;
+                color: Theme.on-primary;
+                overflow: elide;
+            }
+        }
+        Rectangle {
+            height: 56px;
+            border-radius: 20px;
+            background: Theme.surface-container;
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 14px;
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    TitleS { text: "Автовоспроизведение"; }
+                    BodyS {
+                        text: "В конце — похожие треки";
+                        color: Theme.on-surface-variant;
+                    }
+                }
+                Switch {
+                    y: (parent.height - self.height) / 2;
+                    checked: AppState.autoplay;
+                    toggled => { Actions.toggle-autoplay(); }
+                }
+            }
+        }
+        if AppState.queue.rows.length == 0: EmptyMessage {
+            vertical-stretch: 1;
+            size: 112px;
+            shape: Glyphs.cookie6;
+            fill: Theme.surface-container-high;
+            ink: Theme.on-surface-variant;
+            icon: Icons.queue;
+            title: "Очередь пуста";
+            body: "Включите любой трек.";
+        }
+        if AppState.queue.rows.length > 0: TitleM { text: "Далее"; }
+        if AppState.queue.rows.length > 0: queue-flick := Flickable {
+            vertical-stretch: 1;
+            content-height: queue-rows.preferred-height;
+            queue-rows := Rows {
+                width: queue-flick.width;
+                listing: AppState.queue;
+                compact: true;
+            }
+        }
+    }
+}
+
+// Prev / next in the full-window player: 84×64 tonal pills, rounder on the outer side.
+component SkipButton inherits Rectangle {
+    in property <string> icon;
+    in property <bool> leading;
+    in property <string> hint;
+    callback clicked();
+    width: 84px;
+    height: 64px;
+    border-top-left-radius: leading ? 32px : 12px;
+    border-bottom-left-radius: leading ? 32px : 12px;
+    border-top-right-radius: leading ? 12px : 32px;
+    border-bottom-right-radius: leading ? 12px : 32px;
+    background: Theme.secondary-container;
+    StateLayer {
+        border-top-left-radius: parent.border-top-left-radius;
+        border-bottom-left-radius: parent.border-bottom-left-radius;
+        border-top-right-radius: parent.border-top-right-radius;
+        border-bottom-right-radius: parent.border-bottom-right-radius;
+        tint: Theme.on-secondary-container;
+        hovered: touch.has-hover;
+        pressed: touch.pressed;
+    }
+    Icon {
+        x: 27px;
+        y: 17px;
+        icon: root.icon;
+        size: 30px;
+        color: Theme.on-secondary-container;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        Hint { text: root.hint; }
+    }
+}
+
+// Fullscreen player: the current lyric line huge (Display/XL) between the previous and
+// the next one, a big primary cookie turning in the top right corner, and a bar along
+// the bottom: the cover as a cookie, title and artist, play, the waveform, exit.
+component ImmersivePlayer {
+    property <int> active: AppState.lyrics-active;
+    property <bool> synced: AppState.lyrics-status == Status.ready && AppState.lyrics-lines.length > 0 && active >= 0;
+    pure function line-text(i: int) -> string {
+        if i < 0 || i >= AppState.lyrics-lines.length {
+            return "";
+        }
+        return AppState.lyrics-lines[i].gap ? "…" : AppState.lyrics-lines[i].text;
+    }
+    property <float> spin: AppState.playing ? Motion.clock * 0.08 : 0;
+
+    // Every new line kicks the big cookie: a springy extra turn and a short swell.
+    property <float> kick;
+    animate kick { duration: 900ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+    property <bool> swelling;
+    property <float> swell: swelling ? 1.06 : 1;
+    animate swell { duration: 420ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+    changed active => {
+        kick += 0.45;
+        swelling = true;
+    }
+    Timer {
+        interval: 160ms;
+        running: swelling;
+        triggered => { swelling = false; }
+    }
+
+    Cookie {
+        x: root.width - 170px - self.width / 2;
+        y: 160px - self.height / 2;
+        size: 680px * root.swell;
+        lobes: 12;
+        depth: 0.1;
+        rotation: root.spin + root.kick;
+        color: Theme.primary;
+    }
+    LabelL {
+        x: 96px;
+        y: 40px;
+        text: "Esc — выйти";
+        color: Theme.on-surface-variant;
+    }
+
+    // The lyrics as a moving strip: every line is its own element gliding between the
+    // slots (gone above, previous, current, next, waiting below) with a springy
+    // overshoot. The line that becomes current grows from a small Google Sans line into
+    // huge Unbounded while the two cross-fade and its tracking settles; the old one
+    // drifts up and fades, the next rises in from below.
+    stage := Rectangle {
+        x: 96px;
+        y: 150px;
+        width: min(1300px, root.width - 192px);
+        height: root.height - 150px - 200px;
+
+        property <length> prev-y: 0;
+        property <length> cur-y: 68px;
+        // The current line measured as it will be drawn, so the next one sits right
+        // under it.
+        measure := Text {
+            width: parent.width;
+            opacity: 0;
+            text: root.synced ? root.line-text(root.active) : AppState.title;
+            font-family: Type.display-font;
+            font-size: 88px;
+            font-weight: 900;
+            letter-spacing: -3px;
+            wrap: word-wrap;
+        }
+        property <length> cur-h: min(measure.preferred-height, 300px);
+        property <length> next-y: cur-y + cur-h + 26px;
+
+        if root.synced: Rectangle {
+            for line[i] in AppState.lyrics-lines: Rectangle {
+                property <int> d: i - root.active;
+                property <bool> near: d >= -2 && d <= 3;
+                property <string> words: line.gap ? "• • •" : line.text;
+                property <length> target: d < -1 ? stage.prev-y - 80px
+                    : d == -1 ? stage.prev-y
+                    : d == 0 ? stage.cur-y
+                    : d == 1 ? stage.next-y
+                    : stage.next-y + 64px + (d - 2) * 40px;
+                property <float> shown: d == 0 ? 1 : d == -1 ? 0.35 : d == 1 ? 0.6 : 0;
+                property <float> on: d == 0 ? 1 : 0;
+                animate on { duration: 560ms; easing: cubic-bezier(0.2, 0, 0, 1); }
+                x: 0;
+                y: target;
+                animate y { duration: 760ms; easing: cubic-bezier(0.34, 1.32, 0.64, 1); }
+                width: stage.width;
+                height: on > 0.01 ? stage.cur-h : 48px;
+                opacity: shown;
+                animate opacity { duration: 420ms; easing: ease-out; }
+                visible: near;
+
+                // Both voices keep their final size and line breaks; only a scale (from
+                // the top left corner) and the opacity animate, so nothing re-wraps on
+                // the way. The small Google Sans line swells while it fades, the huge
+                // Unbounded line grows out of it.
+                if on < 0.99: Text {
+                    y: 0;
+                    width: parent.width;
+                    text: parent.words;
+                    color: Theme.on-surface-variant;
+                    font-family: Type.ui-font;
+                    font-size: 32px;
+                    font-weight: 700;
+                    letter-spacing: -0.5px;
+                    overflow: elide;
+                    transform-origin: { x: 0, y: 0 };
+                    transform-scale: 1 + 0.9 * parent.on;
+                    opacity: clamp(1 - parent.on * 1.6, 0, 1);
+                }
+                // With word timing the line waits dimmed and lights up word by word: the
+                // sung words, then the word being sung fading in, drawn over it with the
+                // same font, width and wrap; a prefix wraps like the start of the line,
+                // so each word lands exactly on itself.
+                property <bool> karaoke: d == 0 && AppState.lyrics-karaoke;
+                if on > 0.01: Text {
+                    y: 0;
+                    width: parent.width;
+                    text: parent.words;
+                    color: parent.karaoke ? Theme.on-surface.with-alpha(0.26) : Theme.on-surface;
+                    font-family: Type.display-font;
+                    font-size: 88px;
+                    font-weight: 900;
+                    letter-spacing: -3px;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    max-lines: 3;
+                    transform-origin: { x: 0, y: 0 };
+                    transform-scale: 0.4 + 0.6 * parent.on;
+                    opacity: clamp((parent.on - 0.15) / 0.7, 0, 1);
+                }
+                if on > 0.01 && karaoke: Text {
+                    y: 0;
+                    width: parent.width;
+                    text: AppState.lyrics-sung;
+                    color: Theme.on-surface;
+                    font-family: Type.display-font;
+                    font-size: 88px;
+                    font-weight: 900;
+                    letter-spacing: -3px;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    max-lines: 3;
+                    transform-origin: { x: 0, y: 0 };
+                    transform-scale: 0.4 + 0.6 * parent.on;
+                    opacity: clamp((parent.on - 0.15) / 0.7, 0, 1);
+                }
+                if on > 0.01 && karaoke: Text {
+                    y: 0;
+                    width: parent.width;
+                    text: AppState.lyrics-singing;
+                    color: Theme.on-surface;
+                    font-family: Type.display-font;
+                    font-size: 88px;
+                    font-weight: 900;
+                    letter-spacing: -3px;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    max-lines: 3;
+                    transform-origin: { x: 0, y: 0 };
+                    transform-scale: 0.4 + 0.6 * parent.on;
+                    opacity: clamp((parent.on - 0.15) / 0.7, 0, 1) * AppState.lyrics-word-fade;
+                }
+            }
+        }
+        // Without synced lyrics: the title big, the artist under it.
+        if !root.synced: VerticalLayout {
+            y: stage.cur-y;
+            width: stage.width;
+            spacing: 26px;
+            alignment: start;
+            DisplayXL {
+                text: AppState.title;
+                wrap: word-wrap;
+                overflow: elide;
+                max-lines: 3;
+            }
+            Text {
+                text: AppState.artist-name;
+                color: Theme.on-surface-variant.with-alpha(0.6);
+                font-size: 32px;
+                font-weight: 700;
+                letter-spacing: -0.5px;
+                overflow: elide;
+            }
+        }
+    }    HorizontalLayout {
+        x: 96px;
+        y: root.height - 170px;
+        width: root.width - 192px;
+        height: 96px;
+        spacing: 20px;
+        Rectangle {
+            width: 96px;
+            if AppState.art-cookie-small.width == 0: Cookie {
+                size: 96px;
+                lobes: 9;
+                depth: 0.12;
+                color: Theme.surface-container-high;
+            }
+            Image {
+                width: 96px;
+                height: 96px;
+                source: AppState.art-cookie-small;
+                transform-rotation: root.spin * 3rad;
+            }
+        }
+        VerticalLayout {
+            width: 240px;
+            alignment: center;
+            TitleL {
+                text: AppState.title;
+                overflow: elide;
+            }
+            BodyL {
+                text: AppState.artist-name;
+                color: Theme.primary-text;
+                overflow: elide;
+            }
+        }
+        PlayToggle {
+            size: 96px;
+            playing: AppState.playing;
+            hint: "Пробел";
+            clicked => { Actions.toggle-playback(); }
+        }
+        LabelLEm {
+            text: AppState.position-text;
+            color: Theme.on-surface-variant;
+            vertical-alignment: center;
+        }
+        WaveBars {
+            y: 12px;
+            height: 72px;
+            horizontal-stretch: 1;
+            key: AppState.current-wave-key;
+            progress: AppState.progress;
+            bar: 4;
+            gap: 3;
+            seek(fraction) => { Actions.seek(fraction); }
+        }
+        LabelLEm {
+            text: AppState.duration-text;
+            color: Theme.on-surface-variant;
+            vertical-alignment: center;
+        }
+        IconButton {
+            y: 20px;
+            size: 56px;
+            tonal: true;
+            icon: Icons.shrink;
+            hint: "Выйти из полноэкранного режима (Esc)";
+            clicked => { Actions.toggle-fullscreen(); }
+        }
+    }
+}
+
+// Full-window player over a soft copy of the cover (the small artwork stretched, so it
+// blurs) and a scrim that deepens to the right. Left: the cover as a turning cookie in a
+// wavy progress ring, title, waveform, controls, like/volume/next. Right: the lyrics.
+component NowPlayingView inherits Rectangle {
+    // Backdrop: the soft cover (the image below), tonal, a gradient, or plain.
+    background: Prefs.full-backdrop == 1 ? @linear-gradient(0deg, Theme.primary-container 0%, Theme.primary-container 100%)
+        : Prefs.full-backdrop == 2 ? @linear-gradient(150deg, Theme.primary-container 0%, Theme.surface 100%)
+        : @linear-gradient(0deg, Theme.surface 0%, Theme.surface 100%);
+    // Fades in on every opening (the view is created anew each time).
+    property <duration> opened;
+    property <bool> entering;
+    init => {
+        opened = animation-tick();
+        entering = true;
+    }
+    Timer {
+        interval: 320ms;
+        running: entering;
+        triggered => { entering = false; }
+    }
+    opacity: entering ? Motion.ease-out((animation-tick() - opened) / 280ms) : 1;
+    // The ring shrinks in short windows so the controls still fit.
+    property <length> ring-size: clamp(self.height - 460px, 200px, 344px);
+
+    Image {
+        x: -80px;
+        y: -80px;
+        width: parent.width + 160px;
+        height: parent.height + 160px;
+        visible: Prefs.full-backdrop == 0;
+        source: AppState.art;
+        image-fit: cover;
+        opacity: 0.55;
+    }
+    if !AppState.fullscreen: Rectangle {
+        background: @linear-gradient(90deg, Theme.surface.with-alpha(Prefs.full-dim * 0.92) 0%, Theme.surface.with-alpha(min(0.98, Prefs.full-dim * 1.53)) 75%);
+    }
+    if AppState.fullscreen: Rectangle {
+        background: @linear-gradient(180deg, Theme.surface.with-alpha(0.45) 0%, Theme.surface.with-alpha(0.9) 100%);
+    }
+    if AppState.fullscreen: ImmersivePlayer {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+    }
+
+    // Top bar.
+    if !AppState.fullscreen: HorizontalLayout {
+        x: 16px;
+        y: 12px;
+        width: parent.width - 28px;
+        height: 44px;
+        spacing: 8px;
+        IconButton {
+            size: 44px;
+            tonal: true;
+            icon: Icons.chevron-down;
+            hint: "Свернуть (Esc)";
+            clicked => { Actions.open-player(false); }
+        }
+        TitleM {
+            horizontal-stretch: 1;
+            text: "Сейчас играет";
+            vertical-alignment: center;
+        }
+        IconButton {
+            size: 44px;
+            icon: AppState.fullscreen ? Icons.shrink : Icons.expand;
+            hint: AppState.fullscreen ? "Выйти из полноэкранного режима" : "Во весь экран";
+            clicked => { Actions.toggle-fullscreen(); }
+        }
+        if !AppState.fullscreen: Caption {
+            item-height: 32px;
+            y: 6px;
+        }
+    }
+
+    if !AppState.has-current: LoadingBlock {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        text: AppState.status;
+    }
+
+    if AppState.has-current && !AppState.fullscreen && Prefs.full-layout != 2: VerticalLayout {
+        x: Prefs.full-layout == 1 ? (root.width - 500px) / 2 : 56px;
+        y: 64px;
+        width: 500px;
+        height: root.height - 64px - 24px;
+        alignment: start;
+        spacing: 10px;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                property <float> spin: AppState.playing ? Motion.clock * Prefs.full-spin : 0;
+                property <length> cover-size: root.ring-size * 296 / 344;
+                width: root.ring-size;
+                height: root.ring-size;
+                Path {
+                    width: parent.width;
+                    height: parent.height;
+                    viewbox-x: 3;
+                    viewbox-y: 3;
+                    viewbox-width: parent.width / 1px - 6;
+                    viewbox-height: parent.height / 1px - 6;
+                    visible: Prefs.full-ring;
+                    commands: Shapes.ring(parent.width / 1px, AppState.progress, 6, 4, 24, 0, true);
+                    stroke: Theme.on-surface.with-alpha(0.16);
+                    stroke-width: 6px;
+                    stroke-line-cap: round;
+                }
+                Path {
+                    width: parent.width;
+                    height: parent.height;
+                    viewbox-x: 3;
+                    viewbox-y: 3;
+                    viewbox-width: parent.width / 1px - 6;
+                    viewbox-height: parent.height / 1px - 6;
+                    visible: Prefs.full-ring;
+                    commands: Shapes.ring(parent.width / 1px, AppState.progress, 6, 4, 24, AppState.playing ? Motion.clock * 2 : 0, false);
+                    stroke: Theme.primary;
+                    stroke-width: 6px;
+                    stroke-line-cap: round;
+                }
+                // The cover itself is the cookie (cut in Rust, transparent outside) and
+                // turns while the track plays.
+                if AppState.art-cookie.width == 0: Cookie {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    size: parent.cover-size;
+                    lobes: 12;
+                    depth: 0.1;
+                    color: Theme.surface-container-high;
+                }
+                Image {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: parent.cover-size;
+                    height: parent.cover-size;
+                    source: AppState.art-cookie;
+                    image-fit: contain;
+                    transform-rotation: parent.spin * 1rad;
+                }
+            }
+        }
+        DisplayS {
+            horizontal-alignment: center;
+            text: AppState.title;
+            overflow: elide;
+        }
+        HorizontalLayout {
+            alignment: center;
+            LinkText {
+                horizontal-stretch: 0;
+                height: 24px;
+                text: AppState.artist-name;
+                color: Theme.primary-text;
+                font-size: 16px;
+                font-weight: 600;
+                clicked => { Actions.open-current-artist(); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            height: 44px;
+            LabelMEm {
+                text: AppState.position-text;
+                color: Theme.on-surface-variant;
+                vertical-alignment: center;
+            }
+            WaveBars {
+                horizontal-stretch: 1;
+                key: AppState.current-wave-key;
+                progress: AppState.progress;
+                seek(fraction) => { Actions.seek(fraction); }
+            }
+            LabelMEm {
+                text: AppState.duration-text;
+                color: Theme.on-surface-variant;
+                vertical-alignment: center;
+            }
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 8px;
+            height: 96px;
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                size: 44px;
+                icon: Icons.shuffle;
+                accent: AppState.shuffle;
+                hint: "Перемешать";
+                clicked => { Actions.toggle-shuffle(); }
+            }
+            SkipButton {
+                y: (parent.height - self.height) / 2;
+                leading: true;
+                icon: Icons.previous;
+                hint: "Предыдущий";
+                clicked => { Actions.previous(); }
+            }
+            PlayToggle {
+                size: 96px;
+                playing: AppState.playing;
+                hint: "Пробел";
+                clicked => { Actions.toggle-playback(); }
+            }
+            SkipButton {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.next;
+                hint: "Следующий";
+                clicked => { Actions.next(); }
+            }
+            Rectangle {
+                width: 44px;
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    size: 44px;
+                    icon: Icons.repeat;
+                    accent: AppState.repeat != 0;
+                    hint: AppState.repeat == 0 ? "Повтор выключен" : AppState.repeat == 1 ? "Повтор очереди" : "Повтор трека";
+                    clicked => { Actions.cycle-repeat(); }
+                }
+                if AppState.repeat == 2: CornerBadge {
+                    x: parent.width - 12px;
+                    y: (parent.height - 44px) / 2;
+                    text: "1";
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 8px;
+            height: 44px;
+            IconButton {
+                size: 44px;
+                icon: AppState.liked ? Icons.heart-filled : Icons.heart;
+                accent: AppState.liked;
+                clicked => {
+                    Actions.heart-at(self.absolute-position.x + 22px, self.absolute-position.y + 22px);
+                    Actions.like-current();
+                }
+            }
+            Icon {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.volume;
+                size: 20px;
+            }
+            VolumeSlider {
+                y: (parent.height - self.height) / 2;
+                width: 148px;
+                rest: Theme.on-surface.with-alpha(0.2);
+                value: AppState.volume;
+                changed(value) => { Actions.set-volume(value); }
+            }
+            if AppState.next-label != "" && Prefs.full-next: Rectangle { width: 8px; }
+            if AppState.next-label != "" && Prefs.full-next: LabelMEm {
+                text: "Далее";
+                color: Theme.on-surface-variant;
+                vertical-alignment: center;
+            }
+            if AppState.next-label != "" && Prefs.full-next: LinkText {
+                horizontal-stretch: 0;
+                max-width: 200px;
+                text: AppState.next-label;
+                font-size: 14px;
+                font-weight: 500;
+                hint: "Включить";
+                clicked => { Actions.next(); }
+            }
+        }
+    }
+
+    // Lyrics: synced lines follow the song (the current line big and bright, sung lines
+    // faint, coming ones dimmed; click to jump); plain text just scrolls.
+    if AppState.has-current && !AppState.fullscreen && Prefs.full-layout != 1: lyrics := Rectangle {
+        x: Prefs.full-layout == 2 ? 96px : 612px;
+        y: 72px;
+        width: Prefs.full-layout == 2 ? root.width - 192px : root.width - 612px - 40px;
+        height: root.height - 72px;
+        clip: true;
+
+        HorizontalLayout {
+            y: 0;
+            height: 32px;
+            spacing: 10px;
+            alignment: start;
+            DisplayXS {
+                text: "Текст песни";
+                vertical-alignment: center;
+            }
+            if AppState.lyrics-source != "": SourceChip {
+                y: 4px;
+                text: AppState.lyrics-source;
+            }
+        }
+        if AppState.lyrics-status == Status.loading: VerticalLayout {
+            y: 52px;
+            height: parent.height - 52px;
+            alignment: start;
+            spacing: 22px;
+            LoadingBlock {
+                text: "Ищем текст песни…";
+            }
+            for w in [520, 440, 560, 360, 480]: Rectangle {
+                width: min(w * 1px, lyrics.width);
+                height: 32px;
+                border-radius: 16px;
+                background: Theme.on-surface.with-alpha(0.08);
+            }
+        }
+        if AppState.lyrics-status == Status.failed: EmptyMessage {
+            x: 0;
+            y: 52px;
+            width: parent.width;
+            fill-height: parent.height - 52px - 40px;
+            size: 180px;
+            shape: Glyphs.boom;
+            fill: Theme.primary;
+            ink: Theme.on-primary;
+            icon: SetArt.icon-lyrics;
+            title: "Текст не найден";
+            body: "Его нет ни в NetEase, ни в LRCLIB, ни в описании трека.";
+            HorizontalLayout {
+                spacing: 8px;
+                Button {
+                    size: ButtonSize.medium;
+                    icon: SetArt.icon-lyrics;
+                    text: "Вставить текст";
+                    clicked => { Actions.lyrics-paste(); }
+                }
+                Button {
+                    size: ButtonSize.medium;
+                    kind: ButtonKind.tonal;
+                    icon: Icons.upload;
+                    text: "Загрузить .lrc";
+                    clicked => { Actions.lyrics-file(); }
+                }
+            }
+        }
+        if AppState.lyrics-status == Status.ready && AppState.lyrics-lines.length == 0: Flickable {
+            y: 52px;
+            height: parent.height - 52px;
+            content-height: plain.preferred-height + 32px;
+            plain := HeadlineS {
+                x: 0;
+                y: 0;
+                width: lyrics.width - 16px;
+                text: AppState.lyrics-plain;
+                wrap: word-wrap;
+            }
+        }
+        if AppState.lyrics-status == Status.ready && AppState.lyrics-lines.length > 0: synced := Flickable {
+            y: 52px;
+            height: parent.height - 52px;
+            content-height: lines.preferred-height;
+            animate content-y { duration: 400ms; easing: ease-out; }
+            lines := VerticalLayout {
+                x: 0;
+                y: 0;
+                width: lyrics.width;
+                padding-top: synced.height * 0.3;
+                padding-bottom: synced.height * 0.5;
+                spacing: 16px;
+                for line[i] in AppState.lyrics-lines: Rectangle {
+                    property <bool> is-active: i == AppState.lyrics-active;
+                    property <bool> sung: AppState.lyrics-active >= 0 && i < AppState.lyrics-active;
+                    property <float> glow: is-active ? 1 : line-touch.has-hover ? 0.35 : 0;
+                    animate glow { duration: 200ms; }
+                    property <color> rest: Theme.on-surface-variant.with-alpha(sung ? Prefs.lyrics-past : 0.6);
+                    property <color> shade: rest.mix(Theme.on-surface, 1 - glow);
+                    // Scroll only when the active line changes, so the lines can still be
+                    // scrolled around in between.
+                    changed is-active => {
+                        if is-active && Prefs.lyrics-scroll {
+                            synced.content-y = min(0px, max(synced.height - synced.content-height, -(self.y - synced.height * 0.4)));
+                        }
+                    }
+                    height: line.gap ? 32px : line-text.preferred-height;
+                    if line.gap && Prefs.lyrics-dots: HorizontalLayout {
+                        alignment: Prefs.lyrics-center ? center : start;
+                        spacing: 10px;
+                        for dot in 3: Rectangle {
+                            property <float> pulse: is-active ? 0.5 + 0.5 * sin((Motion.clock * 3 - dot * 0.6) * 1rad) : 0;
+                            y: (parent.height - self.height) / 2;
+                            width: 8px + 3px * pulse;
+                            height: self.width;
+                            border-radius: self.width / 2;
+                            background: shade.mix(Theme.on-surface, 1 - pulse);
+                        }
+                    }
+                    // Lyric/Active 44 bold, Lyric/Line 32 bold.
+                    // Word by word on the active line, as in the full-window player. Only
+                    // left-aligned: centred, a prefix's rows would sit off its words.
+                    property <bool> karaoke: is-active && !line.gap && AppState.lyrics-karaoke && !Prefs.lyrics-center;
+                    line-text := Text {
+                        x: 0;
+                        y: 0;
+                        visible: !line.gap;
+                        width: parent.width - 16px;
+                        text: line.text;
+                        color: karaoke ? Theme.on-surface.with-alpha(0.32) : shade;
+                        font-size: (is-active ? Prefs.lyrics-size : Prefs.lyrics-other) * 1px;
+                        animate font-size { duration: 250ms; easing: ease-out; }
+                        font-weight: 700;
+                        letter-spacing: is-active ? -1px : -0.5px;
+                        horizontal-alignment: Prefs.lyrics-center ? center : left;
+                        wrap: word-wrap;
+                    }
+                    if karaoke: Text {
+                        x: 0;
+                        y: 0;
+                        width: line-text.width;
+                        text: AppState.lyrics-sung;
+                        color: Theme.on-surface;
+                        font-size: line-text.font-size;
+                        font-weight: 700;
+                        letter-spacing: line-text.letter-spacing;
+                        wrap: word-wrap;
+                    }
+                    if karaoke: Text {
+                        x: 0;
+                        y: 0;
+                        width: line-text.width;
+                        text: AppState.lyrics-singing;
+                        color: Theme.on-surface;
+                        opacity: AppState.lyrics-word-fade;
+                        font-size: line-text.font-size;
+                        font-weight: 700;
+                        letter-spacing: line-text.letter-spacing;
+                        wrap: word-wrap;
+                    }
+                    line-touch := TouchArea {
+                        mouse-cursor: Prefs.lyrics-seek ? pointer : default;
+                        clicked => {
+                            if Prefs.lyrics-seek {
+                                Actions.lyric-seek(i);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "SC Desktop — тестовый клиент";
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    // Same as MIN_WIDTH / MIN_HEIGHT in main.rs.
+    min-width: 1274px;
+    min-height: 797px;
+    no-frame: true;
+    background: Theme.surface-container-lowest;
+    default-font-family: Type.ui-font;
+    forward-focus: keys;
+
+    in-out property <length> menu-x;
+    in-out property <length> menu-y;
+
+    in-out property <bool> autoscroll-active: false;
+    in-out property <length> autoscroll-x: 0px;
+    in-out property <length> autoscroll-y: 0px;
+    in-out property <length> autoscroll-delta-y: 0px;
+
+    public function show-menu(x: length, y: length) {
+        menu-x = x;
+        menu-y = y;
+        menu-popup.show();
+    }
+    public function reset-focus() {
+        keys.focus();
+    }
+    public function focus-search() {
+        search-bar.focus-field();
+    }
+    public function focus-dialog() {
+        dialog-field.focus-field();
+    }
+    public function scroll-to-top() {
+        page-flick.content-y = 0;
+    }
+    public function autoscroll-step(delta: length) {
+        let max-y = max(0px, page-flick.content-height - page-flick.height);
+        page-flick.content-y = clamp(page-flick.content-y - delta, -max-y, 0px);
+    }
+
+    // Entrance animations run on the frame clock (the display's refresh rate), and only
+    // while they last: each starts when its trigger changes and a timer ends it.
+    property <int> page-key: AppState.page-key;
+    property <duration> page-start;
+    property <bool> page-entering;
+    changed page-key => {
+        page-flick.content-y = 0;
+        root.autoscroll-active = false;
+        page-start = animation-tick();
+        page-entering = true;
+    }
+    Timer {
+        interval: 240ms;
+        running: page-entering;
+        triggered => { page-entering = false; }
+    }
+    property <float> page-enter: page-entering ? Motion.ease-out((animation-tick() - page-start) / 200ms) : 1;
+
+    property <DialogKind> dialog-kind: AppState.dialog;
+    property <duration> dialog-start;
+    property <bool> dialog-entering;
+    changed dialog-kind => {
+        if dialog-kind != DialogKind.none {
+            dialog-start = animation-tick();
+            dialog-entering = true;
+        }
+    }
+    Timer {
+        interval: 320ms;
+        running: dialog-entering;
+        triggered => { dialog-entering = false; }
+    }
+    property <float> dialog-enter: dialog-entering ? Motion.ease-out((animation-tick() - dialog-start) / 280ms) : 1;
+
+    // Snackbar: slides up and fades in, stays a moment, then fades out.
+    property <int> toast-serial: AppState.toast-serial;
+    property <duration> toast-start;
+    property <bool> toast-showing;
+    changed toast-serial => {
+        toast-start = animation-tick();
+        toast-showing = true;
+    }
+    Timer {
+        interval: Prefs.snack-time * 1s;
+        running: toast-showing;
+        triggered => { toast-showing = false; }
+    }
+    property <float> toast-age: toast-showing ? (animation-tick() - toast-start) / 1s : 99;
+    property <float> toast-shown: Prefs.snackbars ? Motion.ease-out(toast-age / 0.25) * clamp((Prefs.snack-time - toast-age) / 0.25, 0, 1) : 0;
+
+    property <bool> chrome: !AppState.fullscreen;
+    property <length> queue-w: AppState.queue-open ? 376px : 0px;
+    animate queue-w { duration: 350ms; easing: ease-out; }
+    // The rail and the pane start 8 px from the top and end 8 px above the dock (or the
+    // window's edge when nothing plays).
+    // The dock is Prefs.dock-height tall, at the bottom, on top, or floating (bottom,
+    // narrower). Rail and pane fill the rest, 8 px from the edges and the dock.
+    property <length> dock-h: Prefs.dock-height * 1px;
+    property <bool> dock-top: Prefs.dock-position == 1 && AppState.player-visible;
+    property <length> player-h: AppState.player-visible && !dock-top ? dock-h + 16px : 8px;
+    property <length> titlebar-h: chrome ? 38px : 0px;
+    property <length> pane-y: titlebar-h + (dock-top ? dock-h + 12px : 4px);
+    property <length> pane-h: dock-top ? root.height - pane-y - 8px : root.height - pane-y - player-h;
+    property <bool> pushed: AppState.page == PageKind.artist || AppState.page == PageKind.playlist
+        || AppState.page == PageKind.radio || AppState.page == PageKind.track || AppState.page == PageKind.local-playlist;
+    property <bool> player-shown: AppState.player-visible;
+    property <duration> player-start;
+    property <bool> player-entering;
+    changed player-shown => {
+        if player-shown {
+            player-start = animation-tick();
+            player-entering = true;
+        }
+    }
+    Timer {
+        interval: 400ms;
+        running: player-entering;
+        triggered => { player-entering = false; }
+    }
+    property <float> player-enter: player-entering ? Motion.ease-out((animation-tick() - player-start) / 350ms) : 1;
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == " " {
+                Actions.space-pressed();
+                return accept;
+            }
+            if event.text == Key.Escape {
+                Actions.escape-pressed();
+                return accept;
+            }
+            if event.modifiers.control && event.text == Key.RightArrow {
+                Actions.next();
+                return accept;
+            }
+            if event.modifiers.control && event.text == Key.LeftArrow {
+                Actions.previous();
+                return accept;
+            }
+            if !event.modifiers.control && !event.modifiers.alt {
+                if event.text == Key.RightArrow {
+                    Actions.seek-by(Prefs.seek-step);
+                    return accept;
+                }
+                if event.text == Key.LeftArrow {
+                    Actions.seek-by(-Prefs.seek-step);
+                    return accept;
+                }
+                if event.text == Key.UpArrow {
+                    Actions.volume-by(Prefs.volume-step);
+                    return accept;
+                }
+                if event.text == Key.DownArrow {
+                    Actions.volume-by(-Prefs.volume-step);
+                    return accept;
+                }
+                if event.text == "l" || event.text == "L" || event.text == "д" || event.text == "Д" {
+                    Actions.like-current();
+                    return accept;
+                }
+                if event.text == "q" || event.text == "Q" || event.text == "й" || event.text == "Й" {
+                    Actions.toggle-queue();
+                    return accept;
+                }
+                if event.text == "s" || event.text == "S" || event.text == "ы" || event.text == "Ы" {
+                    Actions.toggle-shuffle();
+                    return accept;
+                }
+                if event.text == "r" || event.text == "R" || event.text == "к" || event.text == "К" {
+                    Actions.cycle-repeat();
+                    return accept;
+                }
+                if event.text == "f" || event.text == "F" || event.text == "а" || event.text == "А" {
+                    if !AppState.now-playing {
+                        Actions.open-player(true);
+                    }
+                    Actions.toggle-fullscreen();
+                    return accept;
+                }
+            }
+            if event.modifiers.control && (event.text == "k" || event.text == "K" || event.text == "л" || event.text == "Л") {
+                search-bar.focus-field();
+                return accept;
+            }
+            return reject;
+        }
+
+        // Top window titlebar: draggable strip with app logo, title, and window control buttons.
+        if chrome && !AppState.now-playing: TitleBar {
+            x: 0;
+            y: 0;
+            width: root.width;
+            z: 900;
+        }
+
+        if chrome && AppState.now-playing: DragArea {
+            height: 48px;
+        }
+        if AppState.page == PageKind.onboarding: OnboardingPage {
+            y: root.titlebar-h;
+            width: root.width;
+            height: root.height - root.titlebar-h;
+        }
+
+        main := Rectangle {
+            visible: AppState.page != PageKind.onboarding && !AppState.now-playing;
+
+            Rail {
+                x: 0;
+                y: pane-y;
+                height: pane-h;
+            }
+
+            content := Rectangle {
+                x: 88px;
+                y: pane-y;
+                width: root.width - 88px - 8px - queue-w;
+                height: pane-h;
+                border-radius: 32px;
+                background: Theme.surface;
+                clip: true;
+
+                // Header: back, search (76 px tall, padded 10 top and bottom, 12 right, 40 left).
+                DragArea {
+                    height: 76px;
+                }
+                HorizontalLayout {
+                    y: 0;
+                    height: 76px;
+                    padding-top: 10px;
+                    padding-bottom: 10px;
+                    padding-right: 12px;
+                    padding-left: 40px;
+                    spacing: 12px;
+                    if root.pushed && AppState.can-go-back: IconButton {
+                        y: (parent.height - self.height) / 2;
+                        size: 44px;
+                        tonal: true;
+                        icon: Icons.back;
+                        hint: "Назад";
+                        clicked => { Actions.back(); }
+                    }
+                    search-bar := SearchBar {
+                        horizontal-stretch: 0;
+                        placeholder: AppState.page == PageKind.settings ? "Поиск по настройкам" : "Треки, артисты, плейлисты";
+                        text <=> AppState.query;
+                        submitted(text) => { Actions.submit-search(text); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+
+                page-area := Rectangle {
+                    y: 76px;
+                    height: parent.height - 76px;
+                    clip: true;
+
+                    page-flick := Flickable {
+                        x: 0;
+                        width: parent.width - 12px;
+                        content-height: page-column.preferred-height;
+                        // A new page fades in. The fade sits on the viewport-sized
+                        // Flickable, not on the page column: a faded element is drawn into
+                        // an offscreen layer of its own size every frame, and the column is
+                        // thousands of pixels tall.
+                        opacity: Prefs.page-motion == 2 ? 1 : root.page-enter;
+                        // Body padding: 0 top (balanced 10 px under search), 40 on the sides (the flickable already
+                        // leaves 12 for the scrollbar on the right).
+                        page-column := VerticalLayout {
+                            x: Prefs.page-motion == 0 ? round(32 * Motion.page-direction * (1 - root.page-enter)) * 1px : 0;
+                            width: page-flick.width;
+                            padding-left: AppState.page == PageKind.settings ? 0 : 40px;
+                            padding-right: AppState.page == PageKind.settings ? 0 : 28px;
+                            padding-top: 0px;
+                            padding-bottom: 24px;
+                            if AppState.client-warning != "": BodyS {
+                                text: AppState.client-warning;
+                                color: Theme.error;
+                                overflow: elide;
+                            }
+                            if AppState.page == PageKind.home: HomePage {
+                                viewport: page-area.height - 36px;
+                            }
+                            if AppState.page == PageKind.search: SearchPage {
+                                viewport: page-area.height - 36px;
+                            }
+                            if AppState.page == PageKind.likes: CollectionListPage {
+                                viewport: page-area.height - 36px;
+                                band: true;
+                                empty-shape: Glyphs.heart;
+                                empty-icon: Icons.note;
+                                empty-title: "Здесь будут ваши лайки";
+                                empty-body: "Нажмите на сердце у трека, чтобы сохранить его на этом компьютере.";
+                                empty-fill: Theme.pink;
+                                empty-ink: Theme.on-pink;
+                            }
+                            if AppState.page == PageKind.history: CollectionListPage {
+                                viewport: page-area.height - 36px;
+                                empty-shape: Glyphs.clover8;
+                                empty-icon: Icons.history;
+                                empty-title: "Вы ещё ничего не слушали";
+                                empty-body: "Сыгранные треки появятся здесь.";
+                                empty-fill: Theme.sky;
+                                empty-ink: Theme.on-sky;
+                            }
+                            if AppState.page == PageKind.artist: ArtistPage { }
+                            if AppState.page == PageKind.playlist || AppState.page == PageKind.radio: CollectionPage { }
+                            if AppState.page == PageKind.local-playlist: CollectionPage {
+                                viewport: page-area.height - 36px;
+                                local: true;
+                            }
+                            if AppState.page == PageKind.track: TrackPage { }
+                            if AppState.page == PageKind.settings: SettingsPage {
+                                avail: page-flick.width;
+                            }
+                            if AppState.page == PageKind.playlists: PlaylistsPage {
+                                viewport: page-area.height - 36px;
+                            }
+                        }
+                    }
+                    Scrollbar {
+                        x: parent.width - self.width - 2px;
+                        height: parent.height;
+                        content-height: page-flick.content-height;
+                        content-y <=> page-flick.content-y;
+                        visible-height: page-flick.height;
+                    }
+
+                    // "Наверх" pill that slides down once the page is scrolled.
+                    property <float> top-shown: page-flick.content-y < -600px ? 1 : 0;
+                    animate top-shown { duration: 300ms; easing: ease-out; }
+                    if top-shown > 0.01: Button {
+                        x: (parent.width - self.width) / 2;
+                        y: -40px + 52px * top-shown;
+                        opacity: top-shown;
+                        icon: Icons.arrow-up;
+                        text: "Наверх";
+                        clicked => { page-flick.content-y = 0; }
+                    }
+                }
+            }
+
+            // Slides in from the right instead of popping up; 368 wide, 8 from the edge.
+            Rectangle {
+                x: root.width - queue-w;
+                y: pane-y;
+                width: queue-w;
+                height: pane-h;
+                clip: true;
+                QueuePanel {
+                    x: 0;
+                    y: 0;
+                    width: 368px;
+                    height: parent.height;
+                }
+            }
+
+            if AppState.player-visible: PlayerBar {
+                property <bool> floating: Prefs.dock-position == 2;
+                width: floating ? min(root.width - 16px, 1040px) : root.width - 16px;
+                x: (root.width - self.width) / 2;
+                y: root.dock-top ? root.titlebar-h + 4px - (1 - root.player-enter) * 120px
+                    : root.height - root.dock-h - 8px + (1 - root.player-enter) * 120px;
+            }
+        }
+
+        if AppState.now-playing: NowPlayingView {
+            width: root.width;
+            height: root.height;
+        }
+
+        // Snackbar (52 px, corners 16): slides up and fades in above the player, then
+        // fades out.
+        // An action ("Отменить", "Открыть", "Вернуть") sits on the right in inverse primary.
+        if toast-shown > 0: Rectangle {
+            property <bool> has-action: AppState.toast-action != "";
+            property <length> action-w: has-action ? toast-action-label.preferred-width + 24px + 20px : 0;
+            x: (root.width - self.width) / 2;
+            y: root.height - 112px - self.height + 12px * (1 - toast-shown);
+            width: min(560px, toast-text.preferred-width + 40px + action-w - (has-action ? 12px : 0));
+            height: 52px;
+            opacity: toast-shown;
+            border-radius: 16px;
+            background: Theme.inverse-surface;
+            drop-shadow-blur: 36px;
+            drop-shadow-offset-y: 12px;
+            drop-shadow-color: #00000073;
+            toast-text := BodyM {
+                x: 20px;
+                width: parent.width - 40px - parent.action-w + (parent.has-action ? 12px : 0);
+                height: parent.height;
+                text: AppState.toast;
+                color: Theme.inverse-on-surface;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            if has-action: Rectangle {
+                x: parent.width - 8px - self.width;
+                y: 8px;
+                width: toast-action-label.preferred-width + 24px;
+                height: 36px;
+                border-radius: 18px;
+                StateLayer {
+                    border-radius: parent.border-radius;
+                    tint: Theme.inverse-primary;
+                    hovered: toast-touch.has-hover;
+                    pressed: toast-touch.pressed;
+                }
+                toast-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Actions.toast-action(); }
+                }
+            }
+            // Measured outside the button so the snackbar's width can use it.
+            toast-action-label := LabelLEm {
+                x: parent.width - 8px - 12px - self.width;
+                height: parent.height;
+                visible: parent.has-action;
+                text: AppState.toast-action;
+                color: Theme.inverse-primary;
+                vertical-alignment: center;
+            }
+        }
+
+        // Modal dialog: a scrim that dims the app and swallows clicks, and a 440 px card
+        // (padded 28, corners 40, 18 between parts): a shape on top for "create" and
+        // "delete", the Display/S title, the field or the message, the actions. Esc or a
+        // click on the scrim cancels.
+        Rectangle {
+            visible: AppState.dialog != DialogKind.none;
+            background: Theme.scrim.with-alpha(0.6 * root.dialog-enter);
+            TouchArea {
+                clicked => { Actions.dialog-cancel(); }
+            }
+            Rectangle {
+                property <float> enter: root.dialog-enter;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2 + 20px * (1 - enter);
+                width: 440px;
+                height: card.preferred-height;
+                opacity: enter;
+                border-radius: 40px;
+                background: Theme.surface-container-high;
+                drop-shadow-blur: 36px;
+                drop-shadow-offset-y: 12px;
+                drop-shadow-color: #00000073;
+                TouchArea { }
+                card := VerticalLayout {
+                    padding: 28px;
+                    spacing: 18px;
+                    if AppState.dialog == DialogKind.create: HorizontalLayout {
+                        alignment: start;
+                        Rectangle {
+                            width: 96px;
+                            height: 112px;
+                            border-top-left-radius: 48px;
+                            border-top-right-radius: 48px;
+                            border-bottom-left-radius: 13px;
+                            border-bottom-right-radius: 13px;
+                            background: Theme.tertiary;
+                            Icon {
+                                x: 28px;
+                                y: 40px;
+                                icon: Icons.add;
+                                size: 40px;
+                                color: Theme.on-tertiary;
+                            }
+                        }
+                    }
+                    if (AppState.dialog == DialogKind.delete || AppState.dialog == DialogKind.reset): HorizontalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 96px;
+                            height: 96px;
+                            Glyph {
+                                width: 96px;
+                                height: 96px;
+                                shape: Glyphs.boom;
+                                color: Theme.error;
+                            }
+                            Icon {
+                                x: 30px;
+                                y: 30px;
+                                icon: AppState.dialog == DialogKind.reset ? Icons.refresh : Icons.delete;
+                                size: 36px;
+                                color: Theme.on-error;
+                            }
+                        }
+                    }
+                    if AppState.dialog == DialogKind.like-target: HorizontalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 76px;
+                            height: 76px;
+                            border-radius: 38px;
+                            background: Theme.pink;
+                            Icon {
+                                x: 20px;
+                                y: 20px;
+                                icon: Icons.heart-filled;
+                                size: 36px;
+                                color: Theme.on-pink;
+                            }
+                        }
+                    }
+                    if AppState.dialog != DialogKind.like-target: DisplayS {
+                        horizontal-alignment: (AppState.dialog == DialogKind.delete || AppState.dialog == DialogKind.reset) ? center : left;
+                        text: AppState.dialog == DialogKind.rename ? "Название плейлиста"
+                            : AppState.dialog == DialogKind.create ? "Новый плейлист"
+                            : AppState.dialog == DialogKind.reset ? "Сбросить настройки?" : "Удалить плейлист?";
+                        wrap: word-wrap;
+                    }
+                    if AppState.dialog == DialogKind.like-target: DisplayS {
+                        horizontal-alignment: center;
+                        text: "Где сохранить лайк?";
+                        wrap: word-wrap;
+                    }
+                    dialog-field := TextField {
+                        visible: AppState.dialog == DialogKind.rename || AppState.dialog == DialogKind.create;
+                        height: self.visible ? 60px : 0px;
+                        text <=> AppState.dialog-text;
+                        placeholder: "Название";
+                        error: AppState.dialog-error != "";
+                        accepted => { Actions.dialog-submit(); }
+                    }
+                    if AppState.dialog-error != "" && (AppState.dialog == DialogKind.rename || AppState.dialog == DialogKind.create): BodyS {
+                        text: AppState.dialog-error;
+                        color: Theme.error;
+                    }
+                    if (AppState.dialog == DialogKind.delete || AppState.dialog == DialogKind.reset || AppState.dialog == DialogKind.like-target): BodyM {
+                        horizontal-alignment: center;
+                        text: AppState.dialog-message;
+                        color: Theme.on-surface-variant;
+                        wrap: word-wrap;
+                    }
+                    if AppState.dialog == DialogKind.like-target: HorizontalLayout {
+                        spacing: 12px;
+                        alignment: center;
+                        Button {
+                            size: ButtonSize.large;
+                            kind: ButtonKind.tonal;
+                            icon: Icons.note;
+                            text: "Только локально";
+                            clicked => { Actions.dialog-like-choice(1); }
+                        }
+                        Button {
+                            size: ButtonSize.large;
+                            kind: ButtonKind.filled;
+                            icon: Icons.heart;
+                            text: "В SoundCloud";
+                            clicked => { Actions.dialog-like-choice(2); }
+                        }
+                    }
+                    if AppState.dialog == DialogKind.like-target: TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { AppState.dialog-remember = !AppState.dialog-remember; }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: center;
+                            Rectangle {
+                                y: (parent.height - self.height) / 2;
+                                width: 22px;
+                                height: 22px;
+                                border-radius: 6px;
+                                border-width: 2px;
+                                border-color: AppState.dialog-remember ? Theme.primary : Theme.outline;
+                                background: AppState.dialog-remember ? Theme.primary : transparent;
+                                if AppState.dialog-remember: Icon {
+                                    x: 3px;
+                                    y: 3px;
+                                    icon: Icons.check;
+                                    size: 16px;
+                                    color: Theme.on-primary;
+                                }
+                            }
+                            Text {
+                                text: "Запомнить выбор и больше не спрашивать";
+                                color: Theme.on-surface;
+                                font-size: 13px;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    if AppState.dialog == DialogKind.like-target: HorizontalLayout {
+                        alignment: center;
+                        Button {
+                            size: ButtonSize.small;
+                            kind: ButtonKind.text;
+                            text: "Отмена";
+                            clicked => { Actions.dialog-cancel(); }
+                        }
+                    }
+                    if AppState.dialog != DialogKind.like-target: HorizontalLayout {
+                        alignment: end;
+                        spacing: 8px;
+                        Button {
+                            size: ButtonSize.medium;
+                            kind: ButtonKind.text;
+                            text: "Отмена";
+                            clicked => { Actions.dialog-cancel(); }
+                        }
+                        Button {
+                            size: ButtonSize.medium;
+                            kind: (AppState.dialog == DialogKind.delete || AppState.dialog == DialogKind.reset) ? ButtonKind.danger : ButtonKind.filled;
+                            icon: AppState.dialog == DialogKind.reset ? Icons.refresh : AppState.dialog == DialogKind.delete ? Icons.delete : "";
+                            text: AppState.dialog == DialogKind.rename ? "Сохранить"
+                                : AppState.dialog == DialogKind.create ? "Создать"
+                                : AppState.dialog == DialogKind.reset ? "Сбросить" : "Удалить";
+                            clicked => { Actions.dialog-submit(); }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Hearts and sparks bursting out of a liked track.
+        for particle in AppState.particles: Rectangle {
+            x: particle.x - particle.size / 2;
+            y: particle.y - particle.size / 2;
+            width: particle.size;
+            height: particle.size;
+            border-radius: particle.heart ? 0 : particle.size / 2;
+            background: particle.heart ? transparent : particle.color;
+            if particle.heart: Icon {
+                icon: Icons.heart-filled;
+                size: particle.size;
+                color: particle.color;
+            }
+        }
+
+        // Without system borders the window resizes from its edges.
+        if chrome && !AppState.maximized: Rectangle {
+            for edge in [
+                { dir: 0, x: 8px, y: 0px, w: root.width - 16px, h: 5px, cursor: MouseCursor.ns-resize },
+                { dir: 1, x: 8px, y: root.height - 5px, w: root.width - 16px, h: 5px, cursor: MouseCursor.ns-resize },
+                { dir: 2, x: root.width - 5px, y: 8px, w: 5px, h: root.height - 16px, cursor: MouseCursor.ew-resize },
+                { dir: 3, x: 0px, y: 8px, w: 5px, h: root.height - 16px, cursor: MouseCursor.ew-resize },
+                { dir: 4, x: root.width - 8px, y: 0px, w: 8px, h: 8px, cursor: MouseCursor.nesw-resize },
+                { dir: 5, x: 0px, y: 0px, w: 8px, h: 8px, cursor: MouseCursor.nwse-resize },
+                { dir: 6, x: root.width - 8px, y: root.height - 8px, w: 8px, h: 8px, cursor: MouseCursor.nwse-resize },
+                { dir: 7, x: 0px, y: root.height - 8px, w: 8px, h: 8px, cursor: MouseCursor.nesw-resize },
+            ]: TouchArea {
+                x: edge.x;
+                y: edge.y;
+                width: edge.w;
+                height: edge.h;
+                mouse-cursor: edge.cursor;
+                pointer-event(event) => {
+                    if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                        Actions.window-resize(edge.dir);
+                    }
+                }
+            }
+        }
+
+        // Native-style autoscroll anchor marker (visual only, winit handles inputs directly)
+        if root.autoscroll-active: Rectangle {
+            z: 8000;
+            x: clamp(root.autoscroll-x - 16px, 8px, root.width - 40px);
+            y: clamp(root.autoscroll-y - 16px, 8px, root.height - 40px);
+            width: 32px;
+            height: 32px;
+            border-radius: 16px;
+            background: Theme.surface-container-highest.with-alpha(0.92);
+            border-width: 1px;
+            border-color: Theme.outline-variant;
+            drop-shadow-blur: 8px;
+            drop-shadow-color: #00000040;
+
+            // Up triangle
+            Path {
+                x: 11px;
+                y: 5px;
+                width: 10px;
+                height: 5px;
+                commands: "M 0 5 L 5 0 L 10 5 Z";
+                fill: root.autoscroll-delta-y < -12px ? Theme.primary : Theme.on-surface-variant;
+            }
+            // Center dot
+            Rectangle {
+                x: 13.5px;
+                y: 13.5px;
+                width: 5px;
+                height: 5px;
+                border-radius: 2.5px;
+                background: Theme.on-surface;
+            }
+            // Down triangle
+            Path {
+                x: 11px;
+                y: 22px;
+                width: 10px;
+                height: 5px;
+                commands: "M 0 0 L 5 5 L 10 0 Z";
+                fill: root.autoscroll-delta-y > 12px ? Theme.primary : Theme.on-surface-variant;
+            }
+        }
+    }
+
+    // Context menu (272 px): groups of items in rounded containers 3 px apart; the outer
+    // corners of the menu are 20, the inner ones 6.
+    menu-popup := PopupWindow {
+        property <length> menu-h: menu-col.preferred-height;
+        x: min(root.menu-x, root.width - 280px);
+        y: root.menu-y + menu-h > root.height ? max(0px, root.menu-y - menu-h) : root.menu-y;
+        width: 272px;
+        height: menu-h;
+        close-policy: close-on-click;
+        menu-col := VerticalLayout {
+            for entry[i] in AppState.menu: Rectangle {
+                property <bool> first: i == 0 || AppState.menu[i - 1].group != entry.group;
+                property <bool> last: i == AppState.menu.length - 1 || AppState.menu[i + 1].group != entry.group;
+                property <length> gap: first && i > 0 ? 3px : 0px;
+                height: gap + 44px + (first ? 6px : 1px) + (last ? 6px : 1px);
+                Rectangle {
+                    y: parent.gap;
+                    height: parent.height - parent.gap;
+                    background: Theme.surface-container-high;
+                    border-top-left-radius: first ? (i == 0 ? 20px : 6px) : 0;
+                    border-top-right-radius: first ? (i == 0 ? 20px : 6px) : 0;
+                    border-bottom-left-radius: last ? (i == AppState.menu.length - 1 ? 20px : 6px) : 0;
+                    border-bottom-right-radius: last ? (i == AppState.menu.length - 1 ? 20px : 6px) : 0;
+                    MenuItem {
+                        x: 6px;
+                        y: first ? 6px : 1px;
+                        width: parent.width - 12px;
+                        icon: entry.icon;
+                        text: entry.label;
+                        danger: entry.danger;
+                        clicked => { Actions.menu-choose(i); }
+                    }
+                }
+            }
+        }
+    }
+}

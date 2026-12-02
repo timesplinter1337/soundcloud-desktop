@@ -1,0 +1,1471 @@
+// Material 3 Expressive components, drawn from scratch: shape morphing on press and
+// selection, springy (back-eased) motion, tonal surfaces instead of shadows.
+
+import { Theme, Type, Shape, Shapes, Motion, Prefs } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Glyphs } from "glyphs.slint";
+import { DisplayS, TitleM, TitleS, BodyL, BodyM, LabelL, LabelLEm, LabelM, LabelMEm } from "text.slint";
+
+// A design shape (Glyphs, 100×100 viewbox) stretched to the element's size.
+export component Glyph inherits Path {
+    in property <string> shape;
+    in property <color> color;
+    commands: shape;
+    fill: color;
+    viewbox-width: 100;
+    viewbox-height: 100;
+}
+
+export component Icon inherits Path {
+    in property <string> icon;
+    in property <color> color: Theme.on-surface-variant;
+    in property <length> size: 24px;
+    width: size;
+    height: size;
+    commands: icon;
+    fill: color;
+    viewbox-width: 24;
+    viewbox-height: 24;
+}
+
+// Hover/press overlay of a component, as an M3 state layer.
+export component StateLayer inherits Rectangle {
+    in property <color> tint: Theme.on-surface;
+    in property <bool> hovered;
+    in property <bool> pressed;
+    background: tint.with-alpha(pressed ? 0.12 : hovered ? 0.08 : 0);
+    animate background { duration: Motion.fast; }
+}
+
+// Plain tooltip: shows after a short hover, above everything.
+export component Hint {
+    in property <string> text;
+    if text != "": Tooltip {
+        text: @markdown("\{root.text}");
+    }
+}
+
+// `custom` takes its colors from `custom-fill` and `custom-on` (buttons on poster tiles).
+export enum ButtonKind { filled, tonal, text, outlined, danger, custom }
+// S 40 px, M 48 px, L 56 px tall.
+export enum ButtonSize { small, medium, large }
+
+// Common button: fully round at rest, the corners tighten while pressed.
+export component Button {
+    in property <string> text;
+    in property <string> icon;
+    in property <ButtonKind> kind: filled;
+    in property <ButtonSize> size: small;
+    in property <bool> enabled: true;
+    in property <color> custom-fill;
+    in property <color> custom-on;
+    callback clicked();
+
+    property <length> height-px: size == ButtonSize.large ? 56px : size == ButtonSize.medium ? 48px : 40px;
+    property <length> pad: size == ButtonSize.large ? 28px : size == ButtonSize.medium ? 20px : 16px;
+    property <length> icon-size: size == ButtonSize.large ? 22px : size == ButtonSize.medium ? 20px : 18px;
+
+    property <color> fill: kind == ButtonKind.filled ? Theme.primary
+        : kind == ButtonKind.tonal ? Theme.secondary-container
+        : kind == ButtonKind.danger ? Theme.error
+        : kind == ButtonKind.custom ? custom-fill
+        : transparent;
+    property <color> on: kind == ButtonKind.filled ? Theme.on-primary
+        : kind == ButtonKind.tonal ? Theme.on-secondary-container
+        : kind == ButtonKind.danger ? Theme.on-error
+        : kind == ButtonKind.custom ? custom-on
+        : kind == ButtonKind.outlined ? Theme.on-surface
+        : Theme.primary-text;
+
+    height: height-px;
+    horizontal-stretch: 0;
+    opacity: enabled ? 1 : 0.38;
+
+    shape := Rectangle {
+        background: fill;
+        border-width: kind == ButtonKind.outlined ? 1.5px : 0;
+        border-color: Theme.outline-variant;
+        border-radius: touch.pressed ? Shape.small : root.height / 2;
+        animate border-radius { duration: 250ms; easing: ease-out-back; }
+
+        StateLayer {
+            border-radius: parent.border-radius;
+            tint: on;
+            hovered: touch.has-hover && enabled;
+            pressed: touch.pressed && enabled;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: pad;
+        padding-right: pad;
+        spacing: 8px;
+        alignment: center;
+        if icon != "": Icon {
+            y: (parent.height - self.height) / 2;
+            icon: root.icon;
+            color: on;
+            size: icon-size;
+        }
+        Text {
+            text: root.text;
+            color: on;
+            font-size: size == ButtonSize.large ? 16px : 14px;
+            font-weight: size == ButtonSize.large ? 600 : size == ButtonSize.medium ? 700 : 500;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Icon button: transparent at rest; a selected toggle fills in and morphs from a circle
+// toward a squircle; an accent icon (a liked heart) pops in with a spring.
+export component IconButton {
+    in property <string> icon;
+    in property <length> size: 40px;
+    in property <bool> toggle;
+    in property <bool> selected;
+    in property <bool> accent;
+    // Tonal container at rest (the back button).
+    in property <bool> tonal;
+    in property <color> tint: Theme.on-surface-variant;
+    in property <string> hint;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    property <bool> on-state: toggle && selected;
+    property <color> on: on-state || tonal ? Theme.on-secondary-container : accent ? Theme.primary : tint;
+    property <bool> popping;
+    property <duration> pop-start;
+    property <float> pop: popping ? Motion.ease-out((animation-tick() - pop-start) / 400ms) : 1;
+
+    changed accent => {
+        if accent {
+            pop-start = animation-tick();
+            popping = true;
+        }
+    }
+
+    width: size;
+    height: size;
+    opacity: enabled ? 1 : 0.38;
+
+    Rectangle {
+        background: on-state || tonal ? Theme.secondary-container : transparent;
+        animate background { duration: Motion.fast; }
+        border-radius: touch.pressed ? Shape.small : on-state ? root.size * 0.3 : root.size / 2;
+        animate border-radius { duration: 300ms; easing: ease-out-back; }
+
+        StateLayer {
+            border-radius: parent.border-radius;
+            tint: on;
+            hovered: touch.has-hover && enabled;
+            pressed: touch.pressed && enabled;
+        }
+    }
+
+    Icon {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        icon: root.icon;
+        color: on;
+        // S 36 → 20, M 44 → 24, L 56 → 28.
+        size: (root.size <= 40px ? 20px : root.size <= 48px ? 24px : root.size * 0.5) * (accent ? 0.6 + 0.4 * pop : 1);
+    }
+
+    Timer {
+        interval: 420ms;
+        running: popping;
+        triggered => { popping = false; }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        Hint { text: root.hint; }
+    }
+}
+
+// Big play/pause toggle: a squircle while paused that morphs into a cookie while playing.
+export component PlayToggle {
+    in property <bool> playing;
+    in property <length> size: 56px;
+    in property <string> hint;
+    in property <color> fill: Theme.primary;
+    in property <color> ink: Theme.on-primary;
+    callback clicked();
+
+    width: size;
+    height: size;
+
+    // Shape while playing (Prefs.play-shape): cookie 12, a deeper 8-lobe flower, a 12-ray
+    // sun, or no morph at all for the squircle and the circle.
+    property <int> shape: Prefs.play-shape;
+    property <float> depth: shape == 1 ? 2.2 : shape == 2 ? 2 : shape == 3 ? 0 : 1;
+    property <float> morph: playing ? depth : 0;
+    animate morph { duration: Prefs.morph ? 350ms : 0ms; easing: cubic-bezier(0.2, 0, 0, 1); }
+    property <float> press: touch.pressed ? 0.92 : 1;
+    animate press { duration: 150ms; easing: ease-out; }
+    property <length> s: root.size * press;
+
+    if shape != 4: Path {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        width: s;
+        height: s;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        commands: Shapes.blob(100, morph, 0, shape == 1 ? 8 : 12);
+        fill: root.fill;
+    }
+    if shape == 4: Rectangle {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        width: s;
+        height: s;
+        border-radius: s / 2;
+        background: root.fill;
+    }
+
+    property <float> t: playing ? 1 : 0;
+    animate t { duration: 250ms; easing: ease-out; }
+    Icon {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        icon: Icons.play;
+        color: root.ink.with-alpha(clamp(1 - t * 1.6, 0, 1));
+        size: root.size * 0.46 * (1 - 0.5 * clamp(t, 0, 1));
+    }
+    Icon {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        icon: Icons.pause;
+        color: root.ink.with-alpha(clamp(t * 1.6 - 0.6, 0, 1));
+        size: root.size * 0.46 * (0.5 + 0.5 * t);
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        Hint { text: root.hint; }
+    }
+}
+
+// Filter chip: selected chips fill in, gain a check mark and round out.
+export component FilterChip {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+
+    property <color> on: selected ? Theme.on-secondary-container : Theme.on-surface-variant;
+    height: 36px;
+    horizontal-stretch: 0;
+
+    Rectangle {
+        background: selected ? Theme.secondary-container : transparent;
+        animate background { duration: Motion.fast; }
+        border-width: selected ? 0 : 1px;
+        border-color: Theme.outline-variant;
+        border-radius: selected ? 18px : Shape.small;
+        animate border-radius { duration: 300ms; easing: ease-out-back; }
+
+        StateLayer {
+            border-radius: parent.border-radius;
+            tint: on;
+            hovered: touch.has-hover;
+            pressed: touch.pressed;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 16px - 8px * check.grow;
+        padding-right: 16px;
+        check := Rectangle {
+            property <float> grow: selected ? 1 : 0;
+            animate grow { duration: 300ms; easing: ease-out-back; }
+            width: 26px * max(grow, 0);
+            clip: true;
+            Icon {
+                x: 0;
+                y: (parent.height - self.height) / 2;
+                icon: Icons.check;
+                color: on;
+                size: 18px;
+            }
+        }
+        Text {
+            text: root.text;
+            color: on;
+            font-size: Type.label-large;
+            font-weight: Type.emphasized;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Pill with a number, next to headings.
+// Digits sit about half a pixel up and left of their line box, so the padding is uneven.
+export component CountBadge inherits Rectangle {
+    in property <string> text;
+    height: 28px;
+    horizontal-stretch: 0;
+    border-radius: 14px;
+    background: Theme.tertiary-container;
+    HorizontalLayout {
+        padding-top: 1px;
+        padding-left: 13px;
+        padding-right: 12px;
+        LabelMEm {
+            text: root.text;
+            color: Theme.on-tertiary-container;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Small outlined chip naming a source.
+export component SourceChip inherits Rectangle {
+    in property <string> text;
+    height: 24px;
+    horizontal-stretch: 0;
+    border-radius: self.height / 2;
+    border-width: 1px;
+    border-color: Theme.outline-variant;
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        Text {
+            text: root.text;
+            color: Theme.on-surface-variant;
+            font-size: Type.label-medium;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Connected button group (M3 Expressive): the selected segment rounds out fully.
+export component Segmented {
+    in property <[string]> items;
+    in property <int> selected;
+    callback select(int);
+
+    horizontal-stretch: 0;
+    height: 44px;
+
+    // Outer corners 22, inner 6; the selected segment is a 22 px pill in primary.
+    HorizontalLayout {
+        spacing: 2px;
+        for item[i] in items: Rectangle {
+            property <bool> is-selected: i == root.selected;
+            property <length> inner: is-selected || area.pressed ? 22px : 6px;
+            animate inner { duration: 300ms; easing: ease-out-back; }
+            property <length> left: i == 0 ? 22px : inner;
+            property <length> right: i == root.items.length - 1 ? 22px : inner;
+            background: is-selected ? Theme.primary : Theme.surface-container-high;
+            animate background { duration: Motion.fast; }
+            border-top-left-radius: left;
+            border-bottom-left-radius: left;
+            border-top-right-radius: right;
+            border-bottom-right-radius: right;
+
+            StateLayer {
+                border-top-left-radius: parent.border-top-left-radius;
+                border-bottom-left-radius: parent.border-bottom-left-radius;
+                border-top-right-radius: parent.border-top-right-radius;
+                border-bottom-right-radius: parent.border-bottom-right-radius;
+                tint: is-selected ? Theme.on-primary : Theme.on-surface-variant;
+                hovered: area.has-hover;
+                pressed: area.pressed;
+            }
+            area := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.select(i); }
+            }
+            HorizontalLayout {
+                padding-left: 20px;
+                padding-right: 20px;
+                LabelLEm {
+                    text: item;
+                    color: is-selected ? Theme.on-primary : Theme.on-surface-variant;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
+
+// Primary tabs over a divider; the indicator of the selected tab springs out from its
+// middle.
+export component Tabs {
+    in property <[string]> items;
+    in property <int> selected;
+    callback select(int);
+
+    // Tabs 24 px apart: the label (Title/S selected, Label/L otherwise) 10 px from the
+    // top, 8 px above a 36×4 indicator; a hairline under the row.
+    height: 43px;
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.outline-variant;
+    }
+
+    Flickable {
+        height: 42px;
+        content-width: max(self.width, row.preferred-width);
+        row := HorizontalLayout {
+            alignment: start;
+            spacing: 24px;
+            for item[i] in items: Rectangle {
+                property <bool> is-selected: i == root.selected;
+                property <float> grow: is-selected ? 1 : 0;
+                animate grow { duration: 350ms; easing: ease-out-back; }
+                width: label.preferred-width + 8px;
+
+                tab := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.select(i); }
+                }
+                label := Text {
+                    x: 4px;
+                    y: 10px;
+                    height: 20px;
+                    text: item;
+                    color: is-selected ? Theme.primary-text : tab.has-hover ? Theme.on-surface : Theme.on-surface-variant;
+                    animate color { duration: Motion.fast; }
+                    font-size: 14px;
+                    font-weight: is-selected ? 600 : 500;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    width: 36px * max(grow, 0);
+                    x: (parent.width - self.width) / 2;
+                    y: 38px;
+                    height: 4px;
+                    border-top-left-radius: 4px;
+                    border-top-right-radius: 4px;
+                    background: Theme.primary;
+                }
+            }
+        }
+    }
+}
+
+export component Switch {
+    in property <bool> checked;
+    callback toggled();
+
+    width: 52px;
+    height: 32px;
+
+    property <float> t: checked ? 1 : 0;
+    animate t { duration: 300ms; easing: ease-out-back; }
+
+    Rectangle {
+        border-radius: self.height / 2;
+        background: checked ? Theme.primary : Theme.surface-container-highest;
+        animate background { duration: Motion.fast; }
+        border-width: checked ? 0 : 2px;
+        border-color: Theme.outline;
+    }
+
+    Rectangle {
+        property <length> radius: 8px + 4px * clamp(t, 0, 1) + (touch.pressed ? 2px : 0);
+        animate radius { duration: 120ms; }
+        width: radius * 2;
+        height: radius * 2;
+        border-radius: radius;
+        x: 16px + (root.width - 32px) * t - radius;
+        y: (root.height - self.height) / 2;
+        background: checked ? Theme.on-primary : Theme.outline;
+        if checked: Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            icon: Icons.check;
+            color: Theme.on-primary-container;
+            size: 16px;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+    }
+}
+
+// Background of a segmented list item: items sit 2px apart and only the outer corners
+// of the group are large; selected or pressed items morph to rounder corners with a
+// slight spring.
+export component ListItemShape inherits Rectangle {
+    in property <bool> first;
+    in property <bool> last;
+    in property <bool> selected;
+    in property <bool> pressed;
+    in property <bool> hovered;
+    in property <color> fill: Theme.surface-container-low;
+
+    // Outer corners of the group 24, inner 6; the current item is a 28 px pill.
+    property <float> morph: selected || pressed ? 1 : 0;
+    animate morph { duration: 350ms; easing: ease-out-back; }
+    property <length> round: min(28px, self.height / 2);
+    property <length> top: max(2px, (first ? 24px : 6px) * (1 - morph) + round * morph);
+    property <length> bottom: max(2px, (last ? 24px : 6px) * (1 - morph) + round * morph);
+
+    background: selected ? Theme.primary-container : hovered && Prefs.row-hover ? Theme.surface-container-high : fill;
+    animate background { duration: Motion.fast; }
+    border-top-left-radius: top;
+    border-top-right-radius: top;
+    border-bottom-left-radius: bottom;
+    border-bottom-right-radius: bottom;
+    // The item's state layer goes over its content (see RowView), so that artwork
+    // masks painted in the item color get tinted along with it.
+}
+
+// Navigation rail destination: the active indicator pill springs out and the outlined
+// icon switches to its filled version.
+export component NavItem {
+    in property <string> icon;
+    in property <string> selected-icon;
+    in property <string> label;
+    in property <bool> selected;
+    // Off when the parent draws a shared indicator that travels between items.
+    in property <bool> own-indicator: true;
+    callback clicked();
+
+    // Indicator 56×36 (64 wide when selected), 4 px gap, Label/M under it.
+    width: 76px;
+    height: 56px;
+
+    property <float> grow: selected ? 1 : 0;
+    animate grow { duration: 350ms; easing: ease-out-back; }
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 0;
+        width: 64px * max(grow, 0);
+        height: 36px;
+        border-radius: 18px;
+        background: Theme.primary;
+        visible: own-indicator && grow > 0.01;
+    }
+    StateLayer {
+        x: (parent.width - self.width) / 2;
+        y: 0;
+        width: selected ? 64px : 56px;
+        height: 36px;
+        border-radius: 18px;
+        hovered: touch.has-hover;
+        pressed: touch.pressed;
+    }
+    Icon {
+        x: (parent.width - self.width) / 2;
+        y: (36px - self.height) / 2;
+        icon: selected ? selected-icon : root.icon;
+        color: selected ? Theme.on-primary : Theme.on-surface-variant;
+        animate color { duration: 200ms; }
+        size: 24px;
+    }
+    Text {
+        y: 40px;
+        width: parent.width;
+        height: 16px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        text: label;
+        color: selected ? Theme.on-surface : Theme.on-surface-variant;
+        font-size: 12px;
+        font-weight: selected ? 700 : 500;
+        letter-spacing: 0.2px;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Window caption button; `danger` turns red on hover (close).
+export component CaptionButton {
+    in property <string> icon;
+    in property <bool> danger;
+    in property <string> hint;
+    callback clicked();
+
+    width: 46px;
+    height: 38px;
+
+    Rectangle {
+        background: danger
+            ? (touch.pressed ? #b82417 : touch.has-hover ? #c42b1c : transparent)
+            : (touch.pressed ? #ffffff24 : touch.has-hover ? #ffffff14 : transparent);
+    }
+    Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        icon: root.icon;
+        size: 16px;
+        color: danger && touch.has-hover
+            ? #ffffff
+            : (touch.has-hover ? #ffffff : Theme.on-surface-variant);
+    }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+        Hint { text: root.hint; }
+    }
+}
+
+// Menu item inset in its container, with a rounded highlight (Expressive menus).
+// 44 px, corners 12; the hovered item fills with tertiary container, a danger item is red.
+export component MenuItem {
+    in property <string> icon;
+    in property <string> text;
+    in property <bool> danger;
+    callback clicked();
+
+    height: 44px;
+    property <bool> hot: touch.has-hover && !danger;
+
+    Rectangle {
+        border-radius: 12px;
+        background: hot ? Theme.tertiary-container : transparent;
+        animate background { duration: Motion.fast; }
+        StateLayer {
+            border-radius: 12px;
+            tint: danger ? Theme.error : Theme.on-tertiary-container;
+            hovered: danger && touch.has-hover;
+            pressed: touch.pressed;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            icon: root.icon;
+            size: 20px;
+            color: danger ? Theme.error : hot ? Theme.on-tertiary-container : Theme.on-surface-variant;
+        }
+        LabelL {
+            horizontal-stretch: 1;
+            text: root.text;
+            color: danger ? Theme.error : hot ? Theme.on-tertiary-container : Theme.on-surface;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+// Wavy progress indicator (M3 Expressive). The wave flattens while paused or
+// scrubbing and keeps moving while playing.
+export component WavyProgress {
+    in property <float> progress;
+    in property <bool> playing;
+    in property <color> color: Theme.primary;
+    in property <color> track: Theme.secondary-container;
+    callback seek(float);
+
+    height: 16px;
+
+    // The position arrives ~30 times a second; gliding between updates keeps the line
+    // moving at the display's refresh rate.
+    property <float> smooth: clamp(progress, 0, 1);
+    animate smooth { duration: 40ms; }
+    property <float> shown: touch.pressed ? clamp(touch.mouse-x / self.width, 0, 1) : smooth;
+    property <float> amplitude: playing && !touch.pressed ? Prefs.wave-amplitude : 0;
+    animate amplitude { duration: 300ms; }
+    // One full wave cycle every 2π / 5 seconds, like the original.
+    property <float> phase: playing ? mod(Motion.clock, 1.256637) / 1.256637 * 6.2832 : 0;
+    property <length> active-end: self.width * shown;
+    property <length> track-start: min(self.width, active-end + 6px);
+
+    if active-end > 0.5px: Path {
+        x: 0;
+        y: 0;
+        width: active-end + 4px;
+        height: root.height;
+        // A stroked Path fits its viewbox into its size minus the stroke width, keeping
+        // the aspect ratio; offsetting the viewbox by half the stroke keeps it 1:1.
+        viewbox-x: 2;
+        viewbox-y: 2;
+        viewbox-width: self.width / 1px - 4;
+        viewbox-height: self.height / 1px - 4;
+        commands: Shapes.wave(active-end / 1px, root.height / 1px, amplitude, phase);
+        stroke: root.color;
+        stroke-width: 4px;
+        stroke-line-cap: round;
+    }
+    if root.width - track-start > 4px: Rectangle {
+        x: track-start;
+        width: root.width - track-start;
+        height: 4px;
+        y: (root.height - self.height) / 2;
+        border-radius: 2px;
+        background: root.track;
+    }
+    // Stop indicator marks the end of the track.
+    Rectangle {
+        x: root.width - 4px;
+        y: (root.height - self.height) / 2;
+        width: 4px;
+        height: 4px;
+        border-radius: 2px;
+        background: root.color;
+        visible: root.width - track-start > 4px;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
+                root.seek(clamp(self.mouse-x / root.width, 0, 1));
+            }
+        }
+    }
+}
+
+// A track's waveform (Shapes.waveform `key`) in the style of the settings: the
+// played part in `played`, the rest in `rest`, a hover preview of where a click seeks.
+export component WaveBars {
+    in property <int> key;
+    in property <float> progress;
+    in property <color> played: Prefs.wave-color == 1 ? Theme.lime : Prefs.wave-color == 2 ? Theme.pink
+        : Prefs.wave-color == 3 ? Theme.tertiary : Prefs.wave-color == 4 ? Theme.sky : Theme.primary;
+    in property <color> rest: Theme.on-surface.with-alpha(Prefs.wave-rest);
+    in property <int> style: Prefs.wave-style;
+    in property <float> bar: Prefs.wave-bar;
+    in property <float> gap: Prefs.wave-gap;
+    callback seek(float);
+
+    property <float> smooth: clamp(progress, 0, 1);
+    animate smooth { duration: 40ms; }
+    out property <float> hover: touch.has-hover ? clamp(touch.mouse-x / self.width, 0, 1) : -1;
+    // Thin lines and outlines draw narrower strokes; dots a little fatter.
+    property <float> stroke: style == 1 ? 1.5 : style == 3 ? bar + 0.5 : style >= 4 ? 2.5 : bar;
+    property <LineCap> cap: Prefs.wave-round || style >= 3 ? LineCap.round : LineCap.butt;
+    property <string> bars: Shapes.waveform(key, self.width / 1px, self.height / 1px, bar, gap, style);
+
+    Path {
+        width: root.width;
+        height: root.height;
+        viewbox-x: root.bar / 2;
+        viewbox-y: root.bar / 2;
+        viewbox-width: root.width / 1px - root.bar;
+        viewbox-height: root.height / 1px - root.bar;
+        commands: bars;
+        stroke: root.rest;
+        stroke-width: root.stroke * 1px;
+        stroke-line-cap: root.cap;
+    }
+    if hover > 0 && Prefs.wave-hover: Rectangle {
+        x: 0;
+        width: root.width * hover;
+        clip: true;
+        Path {
+            x: 0;
+            width: root.width;
+            height: root.height;
+            viewbox-x: root.bar / 2;
+            viewbox-y: root.bar / 2;
+            viewbox-width: root.width / 1px - root.bar;
+            viewbox-height: root.height / 1px - root.bar;
+            commands: bars;
+            stroke: root.played.with-alpha(0.4);
+            stroke-width: root.stroke * 1px;
+            stroke-line-cap: root.cap;
+        }
+    }
+    if smooth > 0: Rectangle {
+        x: 0;
+        width: root.width * smooth;
+        clip: true;
+        Path {
+            x: 0;
+            width: root.width;
+            height: root.height;
+            viewbox-x: root.bar / 2;
+            viewbox-y: root.bar / 2;
+            viewbox-width: root.width / 1px - root.bar;
+            viewbox-height: root.height / 1px - root.bar;
+            commands: bars;
+            stroke: root.played;
+            stroke-width: root.stroke * 1px;
+            stroke-line-cap: root.cap;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.seek(clamp(self.mouse-x / root.width, 0, 1)); }
+    }
+}
+
+// M3 Expressive slider: a thick track split around a narrow bar handle.
+export component Slider {
+    in property <float> value;
+    callback changed(float);
+
+    height: 40px;
+    min-width: 80px;
+
+    property <length> track: 16px;
+    property <length> handle-x: 2px + (self.width - 4px) * clamp(value, 0, 1);
+
+    if handle-x - 6px > 2px: Rectangle {
+        x: 0;
+        width: handle-x - 6px;
+        height: track;
+        y: (root.height - self.height) / 2;
+        border-top-left-radius: track / 2;
+        border-bottom-left-radius: track / 2;
+        border-top-right-radius: 2px;
+        border-bottom-right-radius: 2px;
+        background: Theme.primary;
+    }
+    if root.width - handle-x - 6px > 2px: Rectangle {
+        x: handle-x + 6px;
+        width: root.width - handle-x - 6px;
+        height: track;
+        y: (root.height - self.height) / 2;
+        border-top-left-radius: 2px;
+        border-bottom-left-radius: 2px;
+        border-top-right-radius: track / 2;
+        border-bottom-right-radius: track / 2;
+        background: Theme.secondary-container;
+        Rectangle {
+            x: parent.width - track / 2 - 2px;
+            y: (parent.height - 4px) / 2;
+            width: 4px;
+            height: 4px;
+            border-radius: 2px;
+            background: Theme.primary;
+        }
+    }
+    Rectangle {
+        width: touch.pressed ? 2px : 4px;
+        animate width { duration: 120ms; }
+        height: root.height;
+        x: handle-x - self.width / 2;
+        border-radius: 2px;
+        background: Theme.primary;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.changed(clamp(self.mouse-x / root.width, 0, 1));
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.changed(clamp(self.mouse-x / root.width, 0, 1));
+            }
+        }
+        scroll-event(event) => {
+            root.changed(clamp(root.value + (event.delta-y > 0 ? 0.05 : -0.05), 0, 1));
+            accept
+        }
+    }
+}
+
+// M3 Expressive loading indicator: a turning shape that morphs between polygons.
+export component LoadingIndicator {
+    in property <length> size: 28px;
+    in property <color> color: Theme.primary;
+    width: size;
+    height: size;
+    Path {
+        width: root.size;
+        height: root.size;
+        viewbox-width: root.size / 1px;
+        viewbox-height: root.size / 1px;
+        commands: Shapes.loader(root.size / 1px, Motion.clock);
+        fill: root.color;
+    }
+}
+
+// Four bars standing on a baseline, bouncing: the track that is playing right now.
+// 18×16 at scale 1.
+export component Equalizer {
+    in property <color> color: Theme.primary;
+    in property <float> scale: 1;
+    width: 18px * scale;
+    height: 16px * scale;
+    property <float> t: Motion.clock;
+    for i in 4: Rectangle {
+        property <float> rest: i == 0 ? 10 : i == 1 ? 16 : i == 2 ? 7 : 13;
+        property <length> h: 1px * root.scale * (4 + (rest - 4) * (0.5 + 0.5 * sin((t * 7 + i * 1.9) * 1rad)));
+        x: i * 5px * root.scale;
+        width: 3px * root.scale;
+        height: h;
+        y: root.height - h;
+        border-radius: 1.5px * root.scale;
+        background: root.color;
+    }
+}
+
+export component Cookie inherits Path {
+    in property <length> size;
+    in property <float> lobes: 9;
+    in property <float> depth: 0.14;
+    in property <float> rotation;
+    in property <color> color: Theme.primary;
+    width: size;
+    height: size;
+    viewbox-width: size / 1px;
+    viewbox-height: size / 1px;
+    commands: Shapes.cookie(size / 1px, lobes, depth, rotation);
+    fill: color;
+}
+
+export component Logo {
+    in property <length> size: 48px;
+    in property <color> fill: Theme.primary;
+    in property <color> ink: Theme.on-primary;
+    width: size;
+    height: size;
+
+    Cookie {
+        size: root.size;
+        lobes: 12;
+        depth: 0.1;
+        color: root.fill;
+    }
+    // Five waveform bars.
+    for i in 5: Rectangle {
+        width: root.size * 0.055;
+        height: root.size * (i == 0 ? 0.17 : i == 1 ? 0.38 : i == 2 ? 0.25 : i == 3 ? 0.46 : 0.21);
+        x: root.size * (0.29 + i * 0.105);
+        y: (root.height - self.height) / 2;
+        border-radius: self.width / 2;
+        background: root.ink;
+    }
+}
+
+// Big expressive shape with an icon, a headline and a supporting line. The shape turns
+// Empty state: a big design shape with an icon, a Display/S headline, a body line and an
+// optional action (children), centered in `fill-height`.
+export component EmptyMessage {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> body;
+    // A Glyphs path; empty draws an arch (radii 88/88/25/25).
+    in property <string> shape;
+    in property <color> fill: Theme.tertiary;
+    in property <color> ink: Theme.on-tertiary;
+    in property <length> size: 176px;
+    in property <length> fill-height;
+    min-height: fill-height;
+    VerticalLayout {
+        spacing: 16px;
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: root.size;
+                height: root.size;
+                if root.shape != "": Glyph {
+                    width: root.size;
+                    height: root.size;
+                    shape: root.shape;
+                    color: root.fill;
+                }
+                if root.shape == "": Rectangle {
+                    border-top-left-radius: root.size / 2;
+                    border-top-right-radius: root.size / 2;
+                    border-bottom-left-radius: round(root.size * 0.14 / 1px) * 1px;
+                    border-bottom-right-radius: round(root.size * 0.14 / 1px) * 1px;
+                    background: root.fill;
+                }
+                Icon {
+                    x: root.size * 0.32;
+                    y: root.size * 0.32;
+                    icon: root.icon;
+                    color: root.ink;
+                    size: root.size * 0.36;
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: center;
+            VerticalLayout {
+                width: 520px;
+                spacing: 8px;
+                DisplayS {
+                    horizontal-alignment: center;
+                    text: root.title;
+                    wrap: word-wrap;
+                }
+                BodyL {
+                    horizontal-alignment: center;
+                    text: root.body;
+                    color: Theme.on-surface-variant;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: center;
+            @children
+        }
+    }
+}
+
+// Error with an optional action on the right (a small danger button with a refresh icon).
+export component ErrorBox inherits Rectangle {
+    in property <string> text;
+    in property <string> action;
+    callback clicked();
+    background: Theme.error-container;
+    border-radius: 20px;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 12px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 12px;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            icon: Icons.error;
+            size: 24px;
+            color: Theme.on-error-container;
+        }
+        BodyM {
+            horizontal-stretch: 1;
+            text: root.text;
+            color: Theme.on-error-container;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+        if root.action != "": Button {
+            y: (parent.height - self.height) / 2;
+            kind: ButtonKind.danger;
+            icon: Icons.refresh;
+            text: root.action;
+            clicked => { root.clicked(); }
+        }
+    }
+}
+
+export component LoadingBlock {
+    in property <string> text: "Загружаем…";
+    height: 40px;
+    HorizontalLayout {
+        alignment: start;
+        spacing: 12px;
+        LoadingIndicator {
+            y: (parent.height - self.height) / 2;
+            size: 28px;
+        }
+        TitleM {
+            text: root.text;
+            color: Theme.on-surface-variant;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Rounded-rect cover; a tonal placeholder with a note until the image loads.
+export component Cover inherits Rectangle {
+    in property <image> source;
+    in property <int> tone;
+    in property <length> radius: Shape.extra-large;
+    property <bool> loaded: source.width > 0;
+    border-radius: radius;
+    clip: true;
+    background: tone == 0 ? Theme.primary-container
+        : tone == 1 ? Theme.secondary-container
+        : tone == 2 ? Theme.tertiary-container
+        : Theme.surface-container-highest;
+    if !loaded: Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        icon: Icons.note;
+        size: min(parent.width, parent.height) * 0.35;
+        color: tone == 0 ? Theme.on-primary-container
+            : tone == 1 ? Theme.on-secondary-container
+            : tone == 2 ? Theme.on-tertiary-container
+            : Theme.on-surface-variant;
+    }
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.source;
+        image-fit: cover;
+        opacity: loaded ? 1 : 0;
+        animate opacity { duration: 200ms; }
+    }
+}
+
+// Circular avatar with a person placeholder.
+export component Avatar inherits Rectangle {
+    in property <image> source;
+    in property <length> size: 40px;
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    clip: true;
+    background: Theme.secondary-container;
+    if source.width == 0: Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        icon: Icons.person;
+        size: root.size * 0.55;
+        color: Theme.on-secondary-container;
+    }
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.source;
+        image-fit: cover;
+    }
+}
+
+// Track artwork: a rounded square that morphs into a cookie when active and spins like
+// a record while playing. The shape is cut out by painting the backdrop color around
+// it. Only the image is clipped (to the art's own square, which the cookie never leaves
+// whatever the rotation); the mask on top is not, so the clip's soft edge stays hidden
+// under it instead of letting the image bleed through as thin light lines.
+export component Artwork {
+    in property <image> source;
+    in property <int> tone;
+    in property <bool> active;
+    in property <bool> spinning;
+    in property <color> backdrop: Theme.surface-container;
+    in property <length> size: 48px;
+    // false: the cookie outline turns over a still image instead of the image spinning.
+    in property <bool> spin-image: true;
+    // Cookie-9 (rows, dock) or cookie-12 (the home hero).
+    in property <float> lobes: 9;
+
+    width: size;
+    height: size;
+
+    property <float> morph: active ? 1 : 0;
+    animate morph { duration: Prefs.morph ? 500ms : 0ms; easing: ease-out-back; }
+    // The spin freezes on pause and continues from there; at rest the image sits
+    // straight, so it fills the rounded square's corners.
+    property <float> spin-start;
+    property <float> held;
+    property <bool> turning: spinning && Prefs.spin;
+    property <float> spun: turning ? Motion.clock - spin-start : held;
+    property <float> rotation: active ? mod(spun, Prefs.spin-period) / max(Prefs.spin-period, 1) * 6.2832 : 0;
+    changed turning => {
+        if turning {
+            spin-start = Motion.clock - held;
+        } else {
+            held = Motion.clock - spin-start;
+        }
+    }
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: root.size;
+        height: root.size;
+        clip: true;
+        background: active ? Theme.primary
+            : tone == 0 ? Theme.primary-container
+            : tone == 1 ? Theme.secondary-container
+            : tone == 2 ? Theme.tertiary-container
+            : Theme.surface-container-highest;
+        if source.width == 0: Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            icon: Icons.note;
+            size: root.size * 0.5;
+            color: active ? Theme.on-primary : Theme.on-surface-variant;
+        }
+        Image {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            source: root.source;
+            image-fit: cover;
+            transform-rotation: root.spin-image ? rotation * 1rad : 0deg;
+        }
+    }
+    Path {
+        x: 0;
+        y: 0;
+        width: root.size;
+        height: root.size;
+        viewbox-width: root.size / 1px;
+        viewbox-height: root.size / 1px;
+        commands: Shapes.mask(root.size / 1px, morph, rotation, root.lobes);
+        fill: root.backdrop;
+        fill-rule: evenodd;
+    }
+}
+
+// Vertical scrollbar for a Flickable: a slim pill that grows while hovered or dragged.
+export component Scrollbar {
+    in property <length> content-height;
+    in-out property <length> content-y;
+    in property <length> visible-height;
+
+    width: 12px;
+    property <bool> needed: content-height > visible-height + 1px;
+    property <length> thumb: needed ? max(32px, self.height * visible-height / content-height) : 0;
+    property <length> range: max(1px, content-height - visible-height);
+    property <length> drag-start;
+
+    // Prefs.scrollbar: 0 hidden, 1 auto (thin until pointed at), 2 always wide.
+    visible: needed && Prefs.scrollbar != 0;
+    Rectangle {
+        property <bool> active: touch.has-hover || touch.pressed || Prefs.scrollbar == 2;
+        x: parent.width - self.width - 2px;
+        width: active ? 8px : 4px;
+        animate width { duration: Motion.fast; }
+        y: (root.height - root.thumb) * (-root.content-y / root.range);
+        height: root.thumb;
+        border-radius: self.width / 2;
+        background: active ? Theme.outline : Theme.outline-variant;
+    }
+    touch := TouchArea {
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.drag-start = root.content-y;
+            }
+        }
+        moved => {
+            if self.pressed && root.height > root.thumb {
+                root.content-y = clamp(root.drag-start - (self.mouse-y - self.pressed-y) * root.range / (root.height - root.thumb), -root.range, 0);
+            }
+        }
+    }
+}
+
+// Counter like "256 тыс." over "подписчиков".
+export component StatBlock {
+    in property <string> value;
+    in property <string> label;
+    in property <bool> clickable;
+    callback clicked();
+    horizontal-stretch: 0;
+    VerticalLayout {
+        Text {
+            text: root.value;
+            color: Theme.on-surface;
+            font-size: Type.title-large;
+            font-weight: Type.emphasized;
+        }
+        Text {
+            text: root.label;
+            color: touch.has-hover && clickable ? Theme.primary : Theme.on-surface-variant;
+            font-size: Type.label-medium;
+        }
+    }
+    touch := TouchArea {
+        enabled: clickable;
+        mouse-cursor: clickable ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Text that acts as a link: hand cursor and an underline on hover.
+export component LinkText {
+    in property <string> text;
+    in property <color> color: Theme.on-surface;
+    in property <length> font-size: Type.body-medium;
+    in property <int> font-weight: Type.regular;
+    in property <string> hint;
+    callback clicked();
+    min-width: 0;
+    horizontal-stretch: 1;
+    label := Text {
+        width: parent.width;
+        text: root.text;
+        color: root.color;
+        font-size: root.font-size;
+        font-weight: root.font-weight;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        x: 0;
+        y: (parent.height + label.font-size) / 2 + 2px;
+        width: min(parent.width, label.preferred-width);
+        height: 1px;
+        background: root.color;
+        visible: touch.has-hover;
+    }
+    touch := TouchArea {
+        width: min(parent.width, label.preferred-width);
+        x: 0;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        Hint { text: root.hint; }
+    }
+}
+
+// Search field on a fully round container; Enter searches, Ctrl K focuses it.
+export component SearchBar inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder: "Треки, артисты, плейлисты";
+    callback submitted(string);
+    public function focus-field() {
+        field.focus();
+    }
+
+    width: 560px;
+    height: 56px;
+    border-radius: 28px;
+    background: Theme.surface-container-high;
+    StateLayer {
+        border-radius: parent.border-radius;
+        hovered: hover.has-hover && !field.has-focus;
+    }
+    hover := TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => { field.focus(); }
+    }
+    HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 8px;
+        spacing: 12px;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            icon: Icons.search;
+            size: 24px;
+            color: field.text != "" ? Theme.primary : Theme.on-surface-variant;
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            BodyL {
+                width: parent.width;
+                height: parent.height;
+                vertical-alignment: center;
+                text: root.placeholder;
+                color: Theme.on-surface-variant;
+                visible: field.text == "";
+            }
+            field := TextInput {
+                width: parent.width;
+                height: parent.height;
+                vertical-alignment: center;
+                text <=> root.text;
+                color: Theme.on-surface;
+                font-size: Type.body-large;
+                single-line: true;
+                selection-background-color: Theme.primary.with-alpha(0.35);
+                selection-foreground-color: Theme.on-surface;
+                accepted => { root.submitted(self.text); }
+            }
+        }
+        if field.text == "": Rectangle {
+            y: (parent.height - self.height) / 2;
+            height: 28px;
+            border-radius: 8px;
+            background: Theme.surface-container-highest;
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                LabelM {
+                    text: "Ctrl K";
+                    color: Theme.on-surface-variant;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        if field.text != "": IconButton {
+            y: (parent.height - self.height) / 2;
+            size: 36px;
+            icon: Icons.close;
+            hint: "Очистить";
+            clicked => {
+                root.text = "";
+                field.focus();
+            }
+        }
+    }
+}
+
+// Single-line text field on a tonal container with a focus indicator.
+export component TextField inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> enabled: true;
+    // Invalid value: the caption and the underline turn to the error color.
+    in property <bool> error;
+    callback accepted();
+    public function focus-field() {
+        field.focus();
+    }
+
+    // Filled field: 60 px, top corners 16, bottom 4; the caption (`placeholder`) over the
+    // value, an underline that thickens to 3 px in primary while focused.
+    height: 60px;
+    border-top-left-radius: 16px;
+    border-top-right-radius: 16px;
+    border-bottom-left-radius: 4px;
+    border-bottom-right-radius: 4px;
+    background: Theme.surface-container-highest;
+    clip: true;
+    opacity: enabled ? 1 : 0.5;
+    TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => { field.focus(); }
+    }
+    LabelM {
+        x: 16px;
+        y: 10px;
+        width: parent.width - 32px;
+        text: root.placeholder;
+        color: root.error ? Theme.error : field.has-focus ? Theme.primary-text : Theme.on-surface-variant;
+    }
+    Rectangle {
+        y: parent.height - self.height;
+        height: field.has-focus || root.error ? 3px : 1px;
+        background: root.error ? Theme.error : field.has-focus ? Theme.primary : Theme.outline;
+    }
+    field := TextInput {
+        x: 16px;
+        y: 26px;
+        width: parent.width - 32px;
+        height: 24px;
+        vertical-alignment: center;
+        text <=> root.text;
+        enabled: root.enabled;
+        color: Theme.on-surface;
+        font-size: Type.body-large;
+        single-line: true;
+        selection-background-color: Theme.primary.with-alpha(0.35);
+        selection-foreground-color: Theme.on-surface;
+        accepted => { root.accepted(); }
+    }
+}
+
+// Small badge with a label at the top-right corner of its parent.
+export component CornerBadge inherits Rectangle {
+    in property <string> text;
+    width: 14px;
+    height: 14px;
+    border-radius: 7px;
+    background: Theme.primary;
+    Text {
+        width: parent.width;
+        height: parent.height;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        text: root.text;
+        color: Theme.on-primary;
+        font-size: 10px;
+        font-weight: Type.emphasized;
+    }
+}

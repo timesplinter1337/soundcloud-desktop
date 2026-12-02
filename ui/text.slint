@@ -1,0 +1,124 @@
+// The design's type scale (design/src/01-core.js, TYPE) as Text elements: family, size,
+// weight and tracking exactly as specified. Use them instead of styling Text by hand.
+
+import { Theme, Type, Prefs } from "theme.slint";
+
+export component DisplayXXL inherits Text {
+    color: Theme.on-surface;
+    font-family: Type.display-font;
+    font-size: (Prefs.head-size * 120 / 64) * 1px;
+    font-weight: Prefs.head-weight;
+    letter-spacing: -3px;
+}
+export component DisplayXL inherits Text {
+    color: Theme.on-surface;
+    font-family: Type.display-font;
+    font-size: (Prefs.head-size * 88 / 64) * 1px;
+    font-weight: Prefs.head-weight;
+    letter-spacing: -3px;
+}
+export component DisplayL inherits Text {
+    color: Theme.on-surface;
+    font-family: Type.display-font;
+    font-size: (Prefs.head-size) * 1px;
+    font-weight: Prefs.head-weight;
+    letter-spacing: -2.5px;
+}
+export component DisplayM inherits Text {
+    color: Theme.on-surface;
+    font-family: Type.display-font;
+    font-size: (Prefs.head-size * 44 / 64) * 1px;
+    font-weight: max(600, Prefs.head-weight - 200);
+    letter-spacing: -2px;
+}
+export component DisplayS inherits Text {
+    color: Theme.on-surface;
+    font-family: Type.display-font;
+    font-size: (Prefs.head-size * 30 / 64) * 1px;
+    font-weight: max(600, Prefs.head-weight - 200);
+    letter-spacing: -1.5px;
+}
+export component DisplayXS inherits Text {
+    color: Theme.on-surface;
+    font-family: Type.display-font;
+    font-size: (Prefs.head-size * 20 / 64 * Prefs.text-scale) * 1px;
+    font-weight: max(500, Prefs.head-weight - 300);
+    letter-spacing: -1px;
+}
+export component NumericL inherits Text {
+    color: Theme.on-surface;
+    font-family: Type.display-font;
+    font-size: (28 * Prefs.text-scale) * 1px;
+    font-weight: 700;
+    letter-spacing: -1px;
+}
+export component NumericM inherits Text {
+    color: Theme.on-surface;
+    font-family: Type.display-font;
+    font-size: (18 * Prefs.text-scale) * 1px;
+    font-weight: 600;
+    letter-spacing: -0.5px;
+}
+export component HeadlineS inherits Text {
+    color: Theme.on-surface;
+    font-size: 24px * Prefs.text-scale;
+    font-weight: 600;
+}
+export component TitleL inherits Text {
+    color: Theme.on-surface;
+    font-size: 22px * Prefs.text-scale;
+    font-weight: 600;
+}
+export component TitleM inherits Text {
+    color: Theme.on-surface;
+    font-size: 16px * Prefs.text-scale;
+    font-weight: 600;
+}
+export component TitleS inherits Text {
+    color: Theme.on-surface;
+    font-size: 14px * Prefs.text-scale;
+    font-weight: 600;
+}
+export component BodyL inherits Text {
+    color: Theme.on-surface;
+    font-size: 16px * Prefs.text-scale;
+    font-weight: 400;
+}
+export component BodyM inherits Text {
+    color: Theme.on-surface;
+    font-size: 14px * Prefs.text-scale;
+    font-weight: 400;
+}
+export component BodyS inherits Text {
+    color: Theme.on-surface;
+    font-size: 12px * Prefs.text-scale;
+    font-weight: 400;
+}
+export component LabelL inherits Text {
+    color: Theme.on-surface;
+    font-size: 14px * Prefs.text-scale;
+    font-weight: 500;
+}
+export component LabelLEm inherits Text {
+    color: Theme.on-surface;
+    font-size: 14px * Prefs.text-scale;
+    font-weight: 700;
+}
+export component LabelM inherits Text {
+    color: Theme.on-surface;
+    font-size: 12px * Prefs.text-scale;
+    font-weight: 500;
+    letter-spacing: 0.2px;
+}
+export component LabelMEm inherits Text {
+    color: Theme.on-surface;
+    font-size: 12px * Prefs.text-scale;
+    font-weight: 700;
+    letter-spacing: 0.2px;
+}
+export component LabelS inherits Text {
+    color: Theme.on-surface;
+    font-size: 11px * Prefs.text-scale;
+    font-weight: 500;
+    letter-spacing: 0.4px;
+}

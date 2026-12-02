@@ -1,0 +1,461 @@
+// What the Rust side shows (AppState) and what the interface asks it to do (Actions).
+// Lists are addressed by (list, index): `list` is a slot the Rust side fills on every
+// sync, so a row only needs to know where it sits.
+
+export enum Status { idle, loading, ready, failed }
+
+export enum RowKind { track, user, playlist, local, header }
+
+export struct Row {
+    kind: RowKind,
+    title: string,
+    subtitle: string,
+    // Play count, shown after the subtitle with a play icon.
+    plays: string,
+    duration: string,
+    likes: string,
+    liked: bool,
+    current: bool,
+    playing: bool,
+    loading: bool,
+    art: image,
+    tone: int,
+    has-tracks: bool,
+}
+
+// A list in some loading state; `rows` live in Rust slot `list`.
+export struct Listing {
+    status: Status,
+    message: string,
+    empty: string,
+    list: int,
+    rows: [Row],
+    more: bool,
+    loading-more: bool,
+    error: string,
+}
+
+export struct Card {
+    title: string,
+    artist: string,
+    art: image,
+    art-large: image,
+    tone: int,
+    current: bool,
+    playing: bool,
+    loading: bool,
+}
+
+export struct Shelf {
+    title: string,
+    action: string,
+    status: Status,
+    message: string,
+    list: int,
+    cards: [Card],
+}
+
+export struct Hero {
+    visible: bool,
+    title: string,
+    artist: string,
+    art: image,
+    tone: int,
+    current: bool,
+    playing: bool,
+}
+
+export struct Chip {
+    label: string,
+    selected: bool,
+}
+
+export struct Stat {
+    value: string,
+    label: string,
+    // Profile tab the counter opens.
+    tab: int,
+}
+
+export struct CommentItem {
+    name: string,
+    avatar: image,
+    stamp: string,
+    ago: string,
+    body: string,
+}
+
+export struct Marker {
+    at: float,
+    avatar: image,
+    heading: string,
+    body: string,
+}
+
+export struct Person {
+    name: string,
+    avatar: image,
+}
+
+export struct TrackView {
+    title: string,
+    artist: string,
+    meta: string,
+    cover: image,
+    tone: int,
+    current: bool,
+    playing: bool,
+    liked: bool,
+    likes-label: string,
+    stats: [Stat],
+    description: string,
+    expanded: bool,
+    tags: [string],
+    comment-count: string,
+    comments-status: Status,
+    comments-message: string,
+    comments: [CommentItem],
+    comments-more: bool,
+    comments-loading-more: bool,
+    comments-error: string,
+    revealed-from: int,
+    waveform-key: int,
+    duration-ms: float,
+    markers: [Marker],
+    artist-avatar: image,
+    artist-followers: string,
+    related: Listing,
+    playlists: Listing,
+    likers-status: Status,
+    likers-message: string,
+    likers: [Person],
+}
+
+export struct ArtistView {
+    name: string,
+    verified: bool,
+    location: string,
+    avatar: image,
+    banner: image,
+    stats: [Stat],
+    description: string,
+    tab: int,
+    listing: Listing,
+    popular-list: int,
+}
+
+// Header of a playlist, radio or local playlist page.
+export struct CollectionView {
+    label: string,
+    title: string,
+    author: string,
+    details: string,
+    cover: image,
+    tone: int,
+    radio: bool,
+    listing: Listing,
+}
+
+export struct LyricLine {
+    text: string,
+    gap: bool,
+}
+
+export struct MenuEntry {
+    icon: string,
+    label: string,
+    // Items of one group share a rounded container; groups sit 3 px apart.
+    group: int,
+    danger: bool,
+}
+
+export struct Particle {
+    x: length,
+    y: length,
+    size: length,
+    color: color,
+    heart: bool,
+}
+
+export enum PageKind { onboarding, home, search, likes, history, artist, playlist, track, playlists, local-playlist, radio, settings }
+
+// One settings item. `kind`: 0 switch, 1 button group, 2 slider, 3 dropdown, 4 button,
+// 5 tiles, 6 accent seeds, 7 swatches, 8 chips, 9 equalizer, 10 keys, 11 genres,
+// 12 info, 13 about card.
+export struct SetRow {
+    kind: int,
+    key: string,
+    title: string,
+    sub: string,
+    icon: string,
+    on: bool,
+    index: int,
+    options: [string],
+    frac: float,
+    value: string,
+    style: int,
+    command: string,
+    tile-kind: int,
+    bands: [float],
+}
+
+export struct SetSection {
+    title: string,
+    rows: [SetRow],
+}
+
+export enum DialogKind { none, rename, create, delete, reset, like-target }
+
+// A playlist brought in on the import step of the first run.
+export struct Imported {
+    title: string,
+    meta: string,
+    busy: bool,
+}
+
+export global AppState {
+    in property <PageKind> page: home;
+    in property <int> page-key;
+    in property <int> tab: 0;
+    in property <bool> can-go-back;
+    in-out property <string> query;
+    in property <string> client-warning;
+
+    // Onboarding
+    in property <[Chip]> genres;
+    in property <bool> genres-selected;
+    in property <bool> onboarded;
+    in property <bool> key-busy;
+    in property <string> key-warning;
+    in property <string> key-source;
+    // First run: 0 welcome, 1 genres, 2 look, 3 import, 4 done. Editing the genres later
+    // opens step 1 alone.
+    in property <int> onboarding-step;
+    in property <[Imported]> onboarding-imports;
+    in property <string> onboarding-summary-genres;
+    in property <string> onboarding-summary-playlists;
+
+    // Home
+    in property <Hero> hero;
+    in property <int> hero-list;
+    in property <[Shelf]> shelves;
+    in property <bool> no-genres;
+    // Every genre shelf failed: the network is probably down.
+    in property <bool> home-offline;
+
+    // Settings: the open category (-1: the hub, -2: search results) and its sections;
+    // the look in use.
+    in property <int> settings-category: -1;
+    in property <string> settings-query;
+    in property <string> settings-hits;
+    in property <[SetSection]> settings-sections;
+    in property <int> settings-look;
+    in property <int> likes-count;
+
+    // Search
+    in property <int> search-kind;
+    // What the shown results are for (the field may already hold something else).
+    in property <string> search-query;
+    in property <string> search-total;
+    in property <bool> search-idle;
+    in property <Listing> search;
+    // Queries searched last, newest first (the start screen's chips).
+    in property <[string]> recent-searches;
+    // The search failed because the access key was refused.
+    in property <bool> search-key-failed;
+
+    // Likes / history
+    in property <string> list-title;
+    in property <string> list-count;
+    in property <string> list-meta;
+    in property <Listing> collection;
+
+    in property <ArtistView> artist;
+    in property <TrackView> track;
+    in property <CollectionView> playlist;
+
+    // Local playlists tab
+    in property <Listing> local-playlists;
+    in property <bool> import-open;
+    in-out property <string> import-link;
+    in property <bool> import-busy;
+    in property <string> import-error;
+
+    // Waveform progress of the open track page (-1 when it isn't the current track),
+    // and the comment left at the current moment.
+    in property <float> track-progress: -1;
+    in property <bool> live-visible;
+    in property <float> live-at;
+    in property <string> live-name;
+    in property <string> live-body;
+    in property <image> live-avatar;
+    in property <int> live-key;
+
+    // Player
+    in property <bool> player-visible;
+    in property <bool> has-current;
+    in property <bool> loading;
+    in property <string> status;
+    in property <string> error;
+    in property <string> title;
+    in property <string> artist-name;
+    in property <image> art;
+    in property <image> art-large;
+    // The cover cut to a cookie-12 (344 px) and a cookie-9 (96 px), transparent outside.
+    in property <image> art-cookie;
+    in property <image> art-cookie-small;
+    // The dock's 64 px cover cut to a squircle (paused) and a cookie-9 (playing).
+    in property <image> art-dock-square;
+    in property <image> art-dock-cookie;
+    in property <int> tone;
+    in property <bool> liked;
+    in property <bool> playing;
+    in property <bool> shuffle;
+    in property <int> repeat;
+    in property <float> volume;
+    in property <string> position-text;
+    in property <string> duration-text;
+    in property <float> duration-ms;
+    in property <float> progress;
+    // Waveform key of the playing track for Shapes.waveform, -1 until it loads.
+    in property <int> current-wave-key: -1;
+    in property <string> next-label;
+    in property <bool> queue-open;
+    in property <bool> autoplay;
+    in property <Listing> queue;
+    in property <int> queue-index: -1;
+
+    // Full-window player
+    in property <bool> now-playing;
+    in property <bool> fullscreen;
+    in property <bool> maximized;
+    in property <Status> lyrics-status;
+    in property <string> lyrics-source;
+    in property <string> lyrics-plain;
+    in property <[LyricLine]> lyrics-lines;
+    in property <int> lyrics-active: -1;
+    // Word timing of the active line: the words already sung, the same through the word
+    // being sung, and how far that word has faded in. Both are prefixes of the line's
+    // text, so drawn over it they cover exactly those words.
+    in property <bool> lyrics-karaoke;
+    in property <string> lyrics-sung;
+    in property <string> lyrics-singing;
+    in property <float> lyrics-word-fade;
+
+    // Overlays
+    in property <DialogKind> dialog;
+    in-out property <string> dialog-text;
+    in property <string> dialog-message;
+    // Why the value in the dialog's field can't be saved.
+    in property <string> dialog-error;
+    in-out property <bool> dialog-remember: false;
+    in property <string> toast;
+    // The snackbar's action ("Отменить", "Открыть"…), empty for none.
+    in property <string> toast-action;
+    // Bumped on every snackbar, so the same message twice still shows again.
+    in property <int> toast-serial;
+    in property <[MenuEntry]> menu;
+    in property <[Particle]> particles;
+}
+
+export global Actions {
+    callback navigate(int);
+    callback back();
+    callback submit-search(string);
+    callback search-kind(int);
+
+    callback row-activate(int, int);
+    callback row-open(int, int);
+    callback row-like(int, int);
+    callback row-menu(int, int, length, length);
+    // Hover actions of a local playlist row: 0 play, 1 rename, 2 delete, 3 export.
+    callback row-action(int, int, int);
+    callback play-list(int);
+    callback shuffle-list(int);
+    callback menu-choose(int);
+
+    callback hero-play();
+    callback hero-open();
+    callback hero-radio();
+    // On an own playlist's page: 1 rename, 2 delete, 3 export.
+    callback local-action(int);
+
+    // Settings: open a category (-1: the hub), change values, run commands.
+    callback open-settings(int);
+    callback setting-toggle(string);
+    callback setting-pick(string, int);
+    callback setting-slide(string, float);
+    callback setting-band(string, int, float);
+    callback setting-menu(string, length, length);
+    callback setting-command(string);
+    callback settings-genre(int);
+    callback seek-by(float);
+    callback volume-by(float);
+    callback shelf-action(int);
+
+    callback toggle-playback();
+    callback next();
+    callback previous();
+    callback stop();
+    callback toggle-shuffle();
+    callback cycle-repeat();
+    callback seek(float);
+    callback set-volume(float);
+    callback like-current();
+    callback open-current-track();
+    callback open-current-artist();
+    callback toggle-queue();
+    callback queue-jump(int);
+    callback toggle-autoplay();
+    callback open-player(bool);
+    callback toggle-fullscreen();
+    callback lyric-seek(int);
+
+    callback artist-tab(int);
+    callback load-more();
+
+    callback track-toggle();
+    callback track-seek(float);
+    // 0 like, 1 radio, 2 play next, 3 enqueue
+    callback track-action(int);
+    callback track-artist();
+    callback expand-description();
+    callback tag(int);
+    callback more-comments();
+    callback comment-profile(int);
+    callback comment-seek(int);
+    callback marker-seek(int);
+    callback liker(int);
+    callback playlist-author();
+
+    callback open-create();
+    callback dialog-submit();
+    callback dialog-cancel();
+    callback dialog-like-choice(int);
+    callback toggle-import();
+    callback import-submit();
+
+    callback genre-toggle(int);
+    callback finish-onboarding(bool);
+    callback edit-genres();
+    callback retry-key();
+    callback onboarding-step(int);
+
+    // Retries what failed: "home", "search", "key", "page", "comments", "playback".
+    callback retry(string);
+    // Opens the open track or profile on soundcloud.com.
+    callback open-web();
+    // Own lyrics for the current track: from the clipboard, or from an .lrc file.
+    callback lyrics-paste();
+    callback lyrics-file();
+    callback toast-action();
+
+    callback window-drag();
+    callback window-minimize();
+    callback window-maximize();
+    callback window-close();
+    callback window-resize(int);
+    callback space-pressed();
+    callback escape-pressed();
+    callback heart-at(length, length);
+}

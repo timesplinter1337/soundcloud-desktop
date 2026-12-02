@@ -1,0 +1,1438 @@
+// Settings (design/src/07-settings.js): the hub of category tiles and one screen per
+// category with a side list. Rows come from Rust (AppState.settings-sections); the
+// category list, tile previews and decorations are drawn here.
+
+import { Theme, Type, Shapes, Motion } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Glyphs } from "glyphs.slint";
+import { SetArt } from "settings-art.slint";
+import { AppState, Actions, SetRow, SetSection } from "state.slint";
+import {
+    Icon, Button, ButtonKind, ButtonSize, IconButton, Switch, Segmented, FilterChip, StateLayer,
+    Glyph, Logo, Hint, CountBadge,
+} from "m3.slint";
+import {
+    DisplayL, DisplayM, DisplayS, DisplayXS, TitleM, TitleS, BodyL, BodyM, BodyS, LabelL, LabelLEm,
+    LabelM, LabelMEm,
+} from "text.slint";
+
+struct Category {
+    title: string,
+    icon: string,
+    shape: string,
+    // 0 primary, 1 pink, 2 tertiary, 3 lime, 4 sky, 5 secondary, 6 surface highest.
+    hue: int,
+}
+
+// Hub and side list order; matches settings::category in Rust.
+global Cats {
+    out property <[Category]> list: [
+        { title: "Образы", icon: SetArt.icon-sparkle, shape: Glyphs.flower, hue: 0 },
+        { title: "Цвет и тема", icon: SetArt.icon-palette, shape: Glyphs.cookie12, hue: 1 },
+        { title: "Форма и плотность", icon: SetArt.icon-category, shape: Glyphs.clover4, hue: 2 },
+        { title: "Типографика", icon: SetArt.icon-title, shape: "", hue: 3 },
+        { title: "Волна", icon: SetArt.icon-graphic-eq, shape: Glyphs.softburst, hue: 4 },
+        { title: "Панель плеера", icon: SetArt.icon-dock, shape: "", hue: 5 },
+        { title: "Плеер на весь экран", icon: Icons.expand, shape: Glyphs.cookie9, hue: 0 },
+        { title: "Движение", icon: SetArt.icon-speed, shape: Glyphs.vsunny, hue: 1 },
+        { title: "Звук", icon: SetArt.icon-equalizer, shape: Glyphs.gem, hue: 3 },
+        { title: "Воспроизведение", icon: Icons.play, shape: "", hue: 2 },
+        { title: "Главная и контент", icon: SetArt.icon-dashboard, shape: Glyphs.cookie6, hue: 4 },
+        { title: "Навигация и окно", icon: SetArt.icon-window, shape: Glyphs.cookie4, hue: 5 },
+        { title: "Горячие клавиши", icon: SetArt.icon-keyboard, shape: Glyphs.pent, hue: 0 },
+        { title: "Данные и ключ", icon: SetArt.icon-storage, shape: Glyphs.puffy, hue: 1 },
+        { title: "О приложении", icon: SetArt.icon-info, shape: "", hue: 6 },
+    ];
+    public pure function fill(hue: int) -> color {
+        return hue == 0 ? Theme.primary : hue == 1 ? Theme.pink : hue == 2 ? Theme.tertiary : hue == 3 ? Theme.lime
+            : hue == 4 ? Theme.sky : hue == 5 ? Theme.secondary : Theme.surface-container-highest;
+    }
+    public pure function ink(hue: int) -> color {
+        return hue == 0 ? Theme.on-primary : hue == 1 ? Theme.on-pink : hue == 2 ? Theme.on-tertiary : hue == 3 ? Theme.on-lime
+            : hue == 4 ? Theme.on-sky : hue == 5 ? Theme.on-secondary : Theme.on-surface;
+    }
+}
+
+// Preview colors of the looks: background, surface, raised, accent, ink on accent, text,
+// divider (design LOOKS).
+export global Looks {
+    out property <[[color]]> colors: [
+        [#0B0807, #14100E, #2B2421, #FF6A2A, #1F0800, #F6EBE5, #4A403B],
+        [#0A0714, #120E20, #2A2340, #B8A4FF, #1E0F66, #EFEAFF, #453E5E],
+        [#070A05, #0D120A, #232B1D, #D4F54A, #1B2300, #EDF3E2, #3F4737],
+        [#000000, #0C0C0C, #262626, #F2F2F2, #0C0C0C, #F2F2F2, #404040],
+        [#12060D, #1C0B15, #3A1B2C, #FF8FC7, #4A0029, #FFE8F2, #5C3448],
+        [#03100F, #081A18, #17302D, #31E0A0, #00382A, #E2F7F0, #2D4A45],
+        [#050B1A, #0B1430, #1E2A50, #7FD8F5, #00303F, #E8F4FF, #35426B],
+        [#EFE3DC, #FFF8F5, #F6E4DC, #E2500F, #FFFFFF, #231A16, #D8C2BA],
+    ];
+    out property <[string]> names: ["Ember", "Ultraviolet", "Acid", "Mono", "Rose", "Deep Sea", "Ice", "Paper"];
+    out property <[[color]]> schemes: [
+        [#FF6A2A, #FFB59B, #C4B5FF, #D4F54A],
+        [#FFB59B, #E7BDB0, #D6C68E, #5D4036],
+        [#FF6A2A, #7FD8F5, #FF8FC7, #D4F54A],
+        [#FF5500, #C23A00, #FFB59B, #452A20],
+        [#F2F2F2, #A8A8A8, #5C5C5C, #262626],
+    ];
+}
+
+// A look as a tiny app: rail, pane with a hero and tiles, covers and the dock.
+export component MiniApp inherits Rectangle {
+    in property <int> look;
+    property <[color]> c: Looks.colors[look];
+    property <float> s: self.width / 300px;
+    border-radius: 14px * s;
+    background: c[0];
+    clip: true;
+    Glyph {
+        x: 7px * s;
+        y: 8px * s;
+        width: 14px * s;
+        height: 14px * s;
+        shape: Glyphs.cookie12;
+        color: c[3];
+    }
+    for i in 4: Rectangle {
+        x: 8px * s;
+        y: (34px + i * 18px) * s;
+        width: 12px * s;
+        height: 8px * s;
+        border-radius: 4px * s;
+        background: i == 0 ? c[3] : c[6];
+    }
+    Rectangle {
+        x: 28px * s;
+        y: 6px * s;
+        width: 266px * s;
+        height: root.height - 42px * s;
+        border-radius: 10px * s;
+        background: c[1];
+        clip: true;
+        Rectangle {
+            x: 10px * s;
+            y: 10px * s;
+            width: 158px * s;
+            height: 72px * s;
+            border-radius: 12px * s;
+            background: c[3];
+            clip: true;
+            Glyph {
+                x: 92px * s;
+                y: -6px * s;
+                width: 74px * s;
+                height: 74px * s;
+                shape: Glyphs.cookie12;
+                color: c[4].with-alpha(0.35);
+            }
+            Rectangle {
+                x: 10px * s;
+                y: 12px * s;
+                width: 58px * s;
+                height: 8px * s;
+                border-radius: 4px * s;
+                background: c[4];
+            }
+            Rectangle {
+                x: 10px * s;
+                y: 26px * s;
+                width: 40px * s;
+                height: 8px * s;
+                border-radius: 4px * s;
+                background: c[4];
+            }
+        }
+        for i in 2: Rectangle {
+            x: 174px * s;
+            y: (10px + i * 39px) * s;
+            width: 82px * s;
+            height: 33px * s;
+            border-radius: 10px * s;
+            background: c[2];
+        }
+        for i in 5: Rectangle {
+            x: (10px + i * 48px) * s;
+            y: 92px * s;
+            width: 40px * s;
+            height: 40px * s;
+            border-radius: 12px * s;
+            background: c[6];
+        }
+    }
+    Rectangle {
+        x: 6px * s;
+        y: root.height - 30px * s;
+        width: 288px * s;
+        height: 26px * s;
+        border-radius: 13px * s;
+        background: c[2];
+        Glyph {
+            x: 3px * s;
+            y: 3px * s;
+            width: 20px * s;
+            height: 20px * s;
+            shape: Glyphs.cookie9;
+            color: c[6];
+        }
+        Glyph {
+            x: 70px * s;
+            y: 3px * s;
+            width: 20px * s;
+            height: 20px * s;
+            shape: Glyphs.cookie12;
+            color: c[3];
+        }
+        Rectangle {
+            x: 100px * s;
+            y: 12px * s;
+            width: 62px * s;
+            height: 2px * s;
+            background: c[3];
+        }
+        Rectangle {
+            x: 162px * s;
+            y: 12px * s;
+            width: 88px * s;
+            height: 2px * s;
+            background: c[6];
+        }
+    }
+}
+
+// What a tile shows above its caption, by the row's tile kind (see settings::tiles).
+component TilePreview {
+    in property <int> kind;
+    in property <int> index;
+    in property <bool> selected;
+    in property <color> ink: selected ? Theme.primary : Theme.outline;
+
+    if kind == 2: Rectangle {
+        height: 56px;
+        border-radius: 12px;
+        clip: true;
+        HorizontalLayout {
+            for c in Looks.schemes[index]: Rectangle {
+                background: c;
+            }
+        }
+    }
+    if kind == 4: Rectangle {
+        y: (root.height - self.height) / 2;
+        height: 64px;
+        property <length> r: index == 0 ? 6px : index == 1 ? 14px : index == 2 ? 24px : 36px;
+        border-radius: r;
+        background: selected ? Theme.primary : Theme.surface-container-highest;
+    }
+    if kind == 5: VerticalLayout {
+        property <int> rows: index == 0 ? 5 : index == 1 ? 4 : 3;
+        property <length> gap: index == 0 ? 4px : index == 1 ? 6px : 10px;
+        alignment: center;
+        spacing: gap;
+        for i in rows: Rectangle {
+            height: 72px / rows - gap / 2;
+            border-radius: 6px;
+            background: selected ? Theme.primary : Theme.outline-variant;
+        }
+    }
+    if kind == 6: Rectangle {
+        border-radius: 12px;
+        background: selected ? Theme.surface-container-high : Theme.surface-container-low;
+        Text {
+            text: "Прилив";
+            color: Theme.on-surface;
+            font-family: index == 0 ? "Unbounded" : "Google Sans App";
+            font-size: 28px;
+            font-weight: index == 0 ? 900 : 700;
+            letter-spacing: index == 0 ? -2px : 0;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    if kind == 8: Rectangle {
+        border-radius: 12px;
+        background: Theme.surface-container-low;
+        property <float> width-px: index == 0 ? SetArt.wave-bars-width : index == 1 ? SetArt.wave-thin-width
+            : index == 2 ? SetArt.wave-top-width : index == 3 ? SetArt.wave-dots-width : index == 4 ? SetArt.wave-line-width : SetArt.wave-wavy-width;
+        property <string> rest: index == 0 ? SetArt.wave-bars-rest : index == 1 ? SetArt.wave-thin-rest
+            : index == 2 ? SetArt.wave-top-rest : index == 3 ? SetArt.wave-dots-rest : index == 4 ? SetArt.wave-line-rest : SetArt.wave-wavy-rest;
+        property <string> played: index == 0 ? SetArt.wave-bars-played : index == 1 ? SetArt.wave-thin-played
+            : index == 2 ? SetArt.wave-top-played : index == 3 ? SetArt.wave-dots-played : index == 4 ? SetArt.wave-line-played : SetArt.wave-wavy-played;
+        for d[i] in [rest, played]: Path {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 226px;
+            height: 56px;
+            viewbox-width: 226;
+            viewbox-height: 56;
+            commands: d;
+            stroke: i == 1 ? Theme.primary : Theme.outline-variant;
+            stroke-width: parent.width-px * 1px;
+            stroke-line-cap: round;
+        }
+    }
+    if kind == 9: Rectangle {
+        border-radius: 12px;
+        background: Theme.surface-container-low;
+        clip: true;
+        Rectangle {
+            x: index == 2 ? parent.width - 110px : 12px;
+            y: index == 1 ? 10px : index == 2 ? 56px : parent.height - 28px;
+            width: index == 2 ? 96px : parent.width - 24px;
+            height: 20px;
+            border-radius: 10px;
+            background: Theme.primary;
+        }
+    }
+    if kind == 10: Rectangle {
+        Rectangle {
+            x: (parent.width - 64px) / 2;
+            y: (parent.height - 64px) / 2;
+            width: 64px;
+            height: 64px;
+            if index <= 2: Glyph {
+                width: 64px;
+                height: 64px;
+                shape: index == 0 ? Glyphs.cookie12 : index == 1 ? Glyphs.flower : Glyphs.softburst;
+                color: Theme.primary;
+            }
+            if index > 2: Rectangle {
+                border-radius: index == 3 ? 19px : 32px;
+                background: Theme.primary;
+            }
+            Icon {
+                x: 17px;
+                y: 17px;
+                icon: Icons.pause;
+                size: 30px;
+                color: Theme.on-primary;
+            }
+        }
+    }
+    if kind == 11: Rectangle {
+        border-radius: 12px;
+        clip: true;
+        background: index == 0 ? @linear-gradient(135deg, Theme.primary-container 0%, Theme.surface 100%)
+            : index == 1 ? @linear-gradient(0deg, Theme.primary-container 0%, Theme.primary-container 100%)
+            : index == 2 ? @linear-gradient(150deg, #7C2B00 0%, #14100E 100%)
+            : @linear-gradient(0deg, Theme.surface 0%, Theme.surface 100%);
+        Glyph {
+            x: 16px;
+            y: 24px;
+            width: 52px;
+            height: 52px;
+            shape: Glyphs.cookie12;
+            color: Theme.primary;
+        }
+        Rectangle {
+            x: 84px;
+            y: 34px;
+            width: 72px;
+            height: 8px;
+            border-radius: 4px;
+            background: #F6EBE5;
+        }
+        Rectangle {
+            x: 84px;
+            y: 50px;
+            width: 56px;
+            height: 8px;
+            border-radius: 4px;
+            background: #F6EBE580;
+        }
+    }
+    if kind == 12: Rectangle {
+        border-radius: 12px;
+        background: Theme.surface-container-low;
+        Path {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 160px;
+            height: 60px;
+            viewbox-width: 160;
+            viewbox-height: 60;
+            commands: index == 0 ? SetArt.spring-expressive : index == 1 ? SetArt.spring-standard
+                : index == 2 ? SetArt.spring-calm : SetArt.spring-minimal;
+            stroke: root.ink;
+            stroke-width: 3px;
+            stroke-line-cap: round;
+        }
+    }
+    if kind == 13: Rectangle {
+        border-radius: 12px;
+        background: Theme.surface-container-low;
+        clip: true;
+        property <length> cx: self.width / 2;
+        Icon {
+            x: parent.cx - 16px;
+            y: 32px;
+            icon: Icons.heart-filled;
+            size: 32px;
+            color: index == 3 ? Theme.on-surface-variant : Theme.primary;
+        }
+        if index < 3: Rectangle {
+            for p[i] in [
+                { dx: -34, dy: -22, c: Theme.pink }, { dx: 40, dy: -20, c: Theme.lime },
+                { dx: 50, dy: 16, c: Theme.tertiary }, { dx: -42, dy: 14, c: Theme.primary },
+                { dx: 6, dy: -30, c: Theme.sky }, { dx: -14, dy: 26, c: Theme.lime },
+                { dx: 30, dy: 28, c: Theme.pink },
+            ]: Rectangle {
+                x: root.width / 2 + p.dx * 1px - (index == 2 ? 6px : 7px);
+                y: 48px + p.dy * 1px - (index == 2 ? 2px : 7px);
+                width: index == 0 ? 14px : index == 1 ? 8px : 12px;
+                height: index == 0 ? 13px : index == 1 ? 8px : 5px;
+                border-radius: index == 1 ? 4px : index == 2 ? 1px : 0;
+                background: index == 0 ? transparent : p.c;
+                if index == 0: Glyph {
+                    width: 14px;
+                    height: 13px;
+                    shape: Glyphs.heart;
+                    color: p.c;
+                }
+            }
+        }
+    }
+    if kind == 14: Rectangle {
+        border-radius: 12px;
+        background: Theme.surface-container-low;
+        clip: true;
+        property <length> w: index == 0 ? 44px : index == 1 ? 34px : 104px;
+        Rectangle {
+            x: 0;
+            width: parent.w;
+            background: Theme.surface-container-high;
+            for i in 4: Rectangle {
+                x: 8px;
+                y: 10px + i * 24px;
+                width: parent.width - 16px;
+                height: 18px;
+                border-radius: 9px;
+                background: i == 0 ? Theme.primary : transparent;
+                Rectangle {
+                    x: 5px;
+                    y: 5px;
+                    width: 8px;
+                    height: 8px;
+                    border-radius: 4px;
+                    background: i == 0 ? Theme.on-primary : Theme.on-surface-variant;
+                }
+                if index == 2: Rectangle {
+                    x: 19px;
+                    y: 7px;
+                    width: parent.width - 26px;
+                    height: 5px;
+                    border-radius: 3px;
+                    background: i == 0 ? Theme.on-primary : Theme.on-surface-variant;
+                }
+            }
+        }
+    }
+}
+
+// A selectable tile: preview on top, caption below, primary outline when chosen.
+component Tile inherits Rectangle {
+    in property <int> kind;
+    in property <int> index;
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked();
+    // Set by the block so a row of tiles fills its width exactly.
+    in property <length> tile-w: 200px;
+    property <length> preview-h: kind == 1 ? round((tile-w - 20px) * 0.62 / 1px) * 1px
+        : kind == 2 ? 56px : kind == 4 ? 64px : kind == 5 ? 96px : kind == 6 ? 68px : kind == 8 ? 72px
+        : kind == 9 ? 100px : kind == 10 ? 76px : kind == 11 ? 100px : kind == 12 ? 72px : kind == 13 ? 96px : 112px;
+    width: tile-w;
+    height: 10px + preview-h + (kind == 1 ? 10px + 26px : 8px + 20px) + 10px;
+    border-radius: kind == 1 ? 24px : 20px;
+    background: selected ? Theme.secondary-container : Theme.surface-container;
+    border-width: selected ? 2px : 0;
+    border-color: Theme.primary;
+    StateLayer {
+        border-radius: parent.border-radius;
+        tint: Theme.on-surface;
+        hovered: touch.has-hover && !selected;
+        pressed: touch.pressed;
+    }
+    if kind == 1: MiniApp {
+        x: 10px;
+        y: 10px;
+        width: root.width - 20px;
+        height: root.preview-h;
+        look: root.index;
+    }
+    if kind != 1: TilePreview {
+        x: 10px;
+        y: 10px;
+        width: root.width - 20px;
+        height: root.preview-h;
+        kind: root.kind;
+        index: root.index;
+        selected: root.selected;
+    }
+    HorizontalLayout {
+        x: 10px;
+        y: 10px + root.preview-h + (kind == 1 ? 10px : 8px);
+        width: root.width - 20px;
+        height: kind == 1 ? 26px : 20px;
+        spacing: 6px;
+        if selected: Icon {
+            y: (parent.height - self.height) / 2;
+            icon: Icons.check;
+            size: 16px;
+            color: Theme.on-secondary-container;
+        }
+        if kind == 1: DisplayXS {
+            horizontal-stretch: 1;
+            text: root.label;
+            color: selected ? Theme.on-secondary-container : Theme.on-surface;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if kind != 1: LabelL {
+            horizontal-stretch: 1;
+            text: root.label;
+            color: selected ? Theme.on-secondary-container : Theme.on-surface;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Settings slider: 14 px track split around a 4×36 handle; dragging previews locally
+// and commits on release.
+component SetSlider {
+    in property <float> frac;
+    callback committed(float);
+    width: 240px;
+    height: 36px;
+    property <float> shown: touch.pressed ? clamp(touch.mouse-x / self.width, 0, 1) : frac;
+    property <length> handle-x: 2px + (self.width - 4px) * shown;
+    if handle-x - 5px > 0: Rectangle {
+        x: 0;
+        y: 11px;
+        width: handle-x - 5px;
+        height: 14px;
+        border-top-left-radius: 7px;
+        border-bottom-left-radius: 7px;
+        border-top-right-radius: 2px;
+        border-bottom-right-radius: 2px;
+        background: Theme.primary;
+    }
+    Rectangle {
+        x: handle-x - 2px;
+        width: 4px;
+        height: 36px;
+        border-radius: 2px;
+        background: Theme.primary;
+    }
+    if root.width - handle-x - 5px > 0: Rectangle {
+        x: handle-x + 5px;
+        y: 11px;
+        width: root.width - handle-x - 5px;
+        height: 14px;
+        border-top-left-radius: 2px;
+        border-bottom-left-radius: 2px;
+        border-top-right-radius: 7px;
+        border-bottom-right-radius: 7px;
+        background: Theme.secondary-container;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
+                root.committed(clamp(self.mouse-x / root.width, 0, 1));
+            }
+        }
+    }
+}
+
+component Dropdown inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 44px;
+    border-radius: 14px;
+    background: Theme.surface-container-high;
+    StateLayer {
+        border-radius: parent.border-radius;
+        hovered: touch.has-hover;
+        pressed: touch.pressed;
+    }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 10px;
+        spacing: 8px;
+        LabelL {
+            text: root.text;
+            vertical-alignment: center;
+        }
+        Icon {
+            y: (parent.height - self.height) / 2;
+            icon: Icons.chevron-down;
+            size: 20px;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Keycap inherits Rectangle {
+    in property <string> text;
+    height: 32px;
+    min-width: 32px;
+    border-radius: 10px;
+    background: Theme.surface-container-highest;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        LabelLEm {
+            text: root.text;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Ten EQ bands: a 12 px tonal track, the gain as a primary bar from the middle and a
+// 32×4 handle; drag a band to set it.
+component Equalizer10 {
+    in property <[float]> bands;
+    in property <string> key;
+    height: 180px + 6px + 16px;
+    HorizontalLayout {
+        spacing: 4px;
+        for b[i] in bands: VerticalLayout {
+            spacing: 6px;
+            Rectangle {
+                height: 180px;
+                property <float> shown: band-touch.pressed ? clamp(band-touch.mouse-y / 180px, 0, 1) : b;
+                property <length> y-handle: 180px * shown;
+                Rectangle {
+                    x: (parent.width - 12px) / 2;
+                    width: 12px;
+                    border-radius: 6px;
+                    background: Theme.secondary-container;
+                }
+                Rectangle {
+                    x: (parent.width - 12px) / 2;
+                    y: min(parent.y-handle, 90px);
+                    width: 12px;
+                    height: max(4px, abs(parent.y-handle - 90px));
+                    border-radius: 3px;
+                    background: Theme.primary;
+                }
+                Rectangle {
+                    x: (parent.width - 32px) / 2;
+                    y: parent.y-handle - 2px;
+                    width: 32px;
+                    height: 4px;
+                    border-radius: 2px;
+                    background: Theme.primary;
+                }
+                band-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    pointer-event(event) => {
+                        if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
+                            Actions.setting-band(root.key, i, clamp(self.mouse-y / 180px, 0, 1));
+                        }
+                    }
+                }
+            }
+            LabelM {
+                horizontal-alignment: center;
+                text: i == 0 ? "32" : i == 1 ? "64" : i == 2 ? "125" : i == 3 ? "250" : i == 4 ? "500"
+                    : i == 5 ? "1к" : i == 6 ? "2к" : i == 7 ? "4к" : i == 8 ? "8к" : "16к";
+                color: Theme.on-surface-variant;
+            }
+        }
+    }
+}
+
+// One settings item, as a segment of its section (outer corners 24, inner 6).
+component SetItem inherits Rectangle {
+    in property <SetRow> entry;
+    // Width inside a block's padding, from the page (not from the content, which would loop).
+    in property <length> inner;
+    in property <bool> first;
+    in property <bool> last;
+    property <length> top: first ? 24px : 6px;
+    property <length> bottom: last ? 24px : 6px;
+    // Blocks (tiles, seeds, chips, equalizer, genres, about) are padded all round.
+    property <bool> block: entry.kind == 5 || entry.kind == 6 || (entry.kind == 7 && entry.title == "") || entry.kind == 8
+        || entry.kind == 9 || entry.kind == 11 || entry.kind == 13;
+    property <bool> listed: entry.icon != "";
+    property <bool> keyrow: entry.kind == 10;
+    background: Theme.surface-container-low;
+    border-top-left-radius: top;
+    border-top-right-radius: top;
+    border-bottom-left-radius: bottom;
+    border-bottom-right-radius: bottom;
+
+    pure function icon-of(name: string) -> string {
+        return name == "heart" ? Icons.heart : name == "shuffle" ? Icons.shuffle : name == "repeat" ? Icons.repeat
+            : name == "clock" ? SetArt.icon-clock : name == "volume" ? Icons.volume : name == "queue" ? Icons.queue
+            : name == "expand" ? Icons.expand : Icons.note;
+    }
+
+    VerticalLayout {
+    // Title, subtitle and the control on the right.
+    if !block && !listed && !keyrow: HorizontalLayout {
+        min-height: 64px;
+        padding-left: 20px;
+        padding-right: 20px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 16px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            TitleM {
+                text: entry.title;
+                wrap: word-wrap;
+            }
+            if entry.sub != "": BodyM {
+                text: entry.sub;
+                color: Theme.on-surface-variant;
+                wrap: word-wrap;
+            }
+        }
+        if entry.kind == 0: Switch {
+            y: (parent.height - self.height) / 2;
+            checked: entry.on;
+            toggled => { Actions.setting-toggle(entry.key); }
+        }
+        if entry.kind == 1: Segmented {
+            y: (parent.height - self.height) / 2;
+            items: entry.options;
+            selected: entry.index;
+            select(index) => { Actions.setting-pick(entry.key, index); }
+        }
+        if entry.kind == 2: HorizontalLayout {
+            spacing: 10px;
+            SetSlider {
+                y: (parent.height - self.height) / 2;
+                frac: entry.frac;
+                committed(fraction) => { Actions.setting-slide(entry.key, fraction); }
+            }
+            LabelLEm {
+                width: 72px;
+                text: entry.value;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+        }
+        if entry.kind == 3: Dropdown {
+            y: (parent.height - self.height) / 2;
+            text: entry.value;
+            clicked => { Actions.setting-menu(entry.key, self.absolute-position.x, self.absolute-position.y + self.height + 4px); }
+        }
+        if entry.kind == 4: Button {
+            y: (parent.height - self.height) / 2;
+            kind: entry.style == 1 ? ButtonKind.outlined : entry.style == 2 ? ButtonKind.filled : entry.style == 3 ? ButtonKind.danger : ButtonKind.tonal;
+            text: entry.value;
+            clicked => { Actions.setting-command(entry.command); }
+        }
+        if entry.kind == 7: HorizontalLayout {
+            spacing: 8px;
+            for c[i] in [Theme.primary, Theme.lime, Theme.pink, Theme.tertiary, Theme.sky]: Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 44px;
+                height: 44px;
+                border-radius: 22px;
+                background: c;
+                border-width: i == entry.index ? 2px : 0;
+                border-color: Theme.on-surface;
+                if i == entry.index: Icon {
+                    x: 11px;
+                    y: 11px;
+                    icon: Icons.check;
+                    size: 22px;
+                    color: #14100E;
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Actions.setting-pick(entry.key, i); }
+                }
+            }
+        }
+        if entry.kind == 12: LabelL {
+            text: entry.value;
+            color: Theme.on-surface-variant;
+            vertical-alignment: center;
+        }
+    }
+
+    // List-like rows: drag mark, icon, name and a switch.
+    if listed: HorizontalLayout {
+        height: 52px;
+        padding-left: 12px;
+        padding-right: 16px;
+        spacing: 12px;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            icon: SetArt.icon-drag;
+            size: 20px;
+            color: Theme.outline;
+        }
+        Icon {
+            y: (parent.height - self.height) / 2;
+            icon: icon-of(entry.icon);
+            size: 22px;
+            color: entry.on ? Theme.on-surface : Theme.outline;
+        }
+        TitleS {
+            horizontal-stretch: 1;
+            text: entry.title;
+            color: entry.on ? Theme.on-surface : Theme.on-surface-variant;
+            vertical-alignment: center;
+        }
+        Switch {
+            y: (parent.height - self.height) / 2;
+            checked: entry.on;
+            toggled => { Actions.setting-toggle(entry.key); }
+        }
+    }
+
+    // A shortcut: the action and its keycaps.
+    if keyrow: HorizontalLayout {
+        height: 52px;
+        padding-left: 20px;
+        padding-right: 16px;
+        spacing: 12px;
+        TitleS {
+            horizontal-stretch: 1;
+            text: entry.title;
+            vertical-alignment: center;
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            for k in entry.options: Keycap {
+                y: (parent.height - self.height) / 2;
+                text: k;
+            }
+        }
+    }
+
+    if block: VerticalLayout {
+        padding: 20px;
+        spacing: 12px;
+        if entry.kind == 5: FlexboxLayout {
+            // The design's tile width sets how many fit a row; they then share the row.
+            property <length> base: entry.tile-kind == 1 || entry.tile-kind == 5 || entry.tile-kind == 8 || entry.tile-kind == 9 ? 270px
+                : entry.tile-kind == 2 || entry.tile-kind == 10 ? 157px : 200px;
+            property <length> avail: root.inner;
+            property <int> per-row: max(1, min(entry.options.length, floor((avail + 12px) / (base + 12px))));
+            property <length> each: floor((avail - 12px * (per-row - 1)) / per-row / 1px) * 1px;
+            spacing-horizontal: 12px;
+            spacing-vertical: 12px;
+            for label[i] in entry.options: Tile {
+                tile-w: parent.each;
+                kind: entry.tile-kind;
+                index: i;
+                label: label;
+                selected: i == entry.index;
+                clicked => { Actions.setting-pick(entry.key, i); }
+            }
+        }
+        // Accent seeds as shapes, the chosen one checked; the first keeps the look's own.
+        if entry.kind == 6: HorizontalLayout {
+            spacing: 8px;
+            for seed[i] in [
+                { c: Looks.colors[AppState.settings-look][3], s: Glyphs.cookie12 },
+                { c: #FF8FC7, s: Glyphs.flower },
+                { c: #C4B5FF, s: Glyphs.clover4 },
+                { c: #7FD8F5, s: Glyphs.gem },
+                { c: #D4F54A, s: Glyphs.softburst },
+                { c: #31E0A0, s: Glyphs.cookie6 },
+                { c: #FFD166, s: Glyphs.vsunny },
+                { c: #E8E8E8, s: Glyphs.puffy },
+            ]: Rectangle {
+                width: 56px;
+                height: 56px;
+                Glyph {
+                    width: 56px;
+                    height: 56px;
+                    shape: seed.s;
+                    color: seed.c;
+                }
+                if i == entry.index: Icon {
+                    x: 14px;
+                    y: 14px;
+                    icon: Icons.check;
+                    size: 28px;
+                    color: #1F0800;
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Actions.setting-pick(entry.key, i); }
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        if entry.kind == 8: FlexboxLayout {
+            spacing-horizontal: 8px;
+            spacing-vertical: 8px;
+            for label[i] in entry.options: FilterChip {
+                text: label;
+                selected: i == entry.index;
+                clicked => { Actions.setting-pick(entry.key, i); }
+            }
+        }
+        if entry.kind == 9: Equalizer10 {
+            bands: entry.bands;
+            key: entry.key;
+        }
+        if entry.kind == 11: FlexboxLayout {
+            spacing-horizontal: 8px;
+            spacing-vertical: 8px;
+            for genre[i] in AppState.genres: FilterChip {
+                text: genre.label;
+                selected: genre.selected;
+                clicked => { Actions.settings-genre(i); }
+            }
+        }
+        if entry.kind == 13: VerticalLayout {
+            padding: 4px;
+            spacing: 8px;
+            DisplayS { text: "Версия 0.1.0"; }
+            BodyL {
+                text: "Неофициальный экспериментальный клиент. Проект не связан с SoundCloud.";
+                color: Theme.on-surface-variant;
+                wrap: word-wrap;
+            }
+        }
+    }
+    }
+}
+
+component SetSectionView {
+    in property <SetSection> section;
+    in property <length> inner;
+    VerticalLayout {
+        spacing: 10px;
+        if section.title != "": DisplayXS { text: section.title; }
+        VerticalLayout {
+            spacing: 2px;
+            for r[i] in section.rows: SetItem {
+                inner: root.inner;
+                entry: r;
+                first: i == 0;
+                last: i == section.rows.length - 1;
+            }
+        }
+    }
+}
+
+// The category's poster band: its color, a decoration on the right, the Display/M title.
+component CategoryBand inherits Rectangle {
+    in property <int> category;
+    property <Category> cat: Cats.list[category];
+    property <color> fill: Cats.fill(cat.hue);
+    property <color> ink: Cats.ink(cat.hue);
+    height: 148px;
+    border-radius: 36px;
+    background: fill;
+    clip: true;
+
+    // Typography: a huge "Аа".
+    if category == 3: Text {
+        x: parent.width - 256px;
+        y: -14px;
+        text: "Аа";
+        color: ink;
+        font-family: Type.display-font;
+        font-size: 120px;
+        font-weight: 900;
+        letter-spacing: -3px;
+    }
+    // Wave: a waveform.
+    if category == 4: Path {
+        x: parent.width - 436px;
+        y: 20px;
+        width: 420px;
+        height: 110px;
+        viewbox-width: 226;
+        viewbox-height: 56;
+        commands: SetArt.wave-bars-played + SetArt.wave-bars-rest;
+        stroke: ink;
+        stroke-width: 5px;
+        stroke-line-cap: round;
+    }
+    // Motion: a spring curve.
+    if category == 7: Path {
+        x: parent.width - 436px;
+        y: 18px;
+        width: 420px;
+        height: 120px;
+        viewbox-width: 420;
+        viewbox-height: 120;
+        commands: SetArt.spring-band;
+        stroke: ink;
+        stroke-width: 6px;
+        stroke-line-cap: round;
+    }
+    // Sound: the EQ curve.
+    if category == 8: Path {
+        x: parent.width - 426px;
+        y: 20px;
+        width: 400px;
+        height: 110px;
+        viewbox-width: 400;
+        viewbox-height: 110;
+        commands: SetArt.eq-band;
+        stroke: ink;
+        stroke-width: 6px;
+        stroke-line-cap: round;
+    }
+    // Keys: Ctrl + K as keycaps.
+    if category == 12: HorizontalLayout {
+        x: parent.width - 296px;
+        y: 28px;
+        height: 88px;
+        spacing: 6px;
+        Rectangle {
+            border-radius: 24px;
+            background: ink;
+            HorizontalLayout {
+                padding-left: 22px;
+                padding-right: 22px;
+                DisplayS {
+                    text: "Ctrl";
+                    color: fill;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        DisplayS {
+            text: "+";
+            color: ink;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            width: 88px;
+            border-radius: 24px;
+            background: ink;
+            DisplayS {
+                text: "K";
+                color: fill;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+    // About: the logo.
+    if category == 14: Logo {
+        x: parent.width - 146px;
+        y: 4px;
+        size: 110px;
+        fill: ink;
+        ink: fill;
+    }
+    // Everything else: the category's shape with its icon.
+    if category != 3 && category != 4 && category != 7 && category != 8 && category != 12 && category != 14: Rectangle {
+        x: parent.width - 196px;
+        y: -26px;
+        width: 200px;
+        height: 200px;
+        if cat.shape != "": Glyph {
+            width: 200px;
+            height: 200px;
+            shape: cat.shape;
+            color: root.ink;
+        }
+        if cat.shape == "": Rectangle {
+            border-top-left-radius: 100px;
+            border-top-right-radius: 100px;
+            border-bottom-left-radius: 28px;
+            border-bottom-right-radius: 28px;
+            background: root.ink;
+        }
+        Icon {
+            x: 64px;
+            y: 64px;
+            icon: cat.icon;
+            size: 72px;
+            color: root.fill;
+        }
+    }
+    DisplayM {
+        x: 28px;
+        y: 50px;
+        width: min(620px, parent.width - 300px);
+        text: cat.title;
+        color: root.ink;
+        overflow: elide;
+    }
+}
+
+// Side list of the category screens.
+component SettingsNav {
+    in property <int> selected;
+    width: 232px;
+    VerticalLayout {
+        spacing: 2px;
+        alignment: start;
+        Rectangle {
+            height: 44px;
+            border-radius: 22px;
+            StateLayer {
+                border-radius: parent.border-radius;
+                hovered: hub-touch.has-hover;
+                pressed: hub-touch.pressed;
+            }
+            HorizontalLayout {
+                padding-left: 6px;
+                padding-right: 12px;
+                spacing: 6px;
+                Icon {
+                    y: (parent.height - self.height) / 2;
+                    icon: Icons.back;
+                    size: 20px;
+                }
+                TitleS {
+                    text: "Все настройки";
+                    vertical-alignment: center;
+                }
+            }
+            hub-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { Actions.open-settings(-1); }
+            }
+        }
+        Rectangle { height: 4px; }
+        for cat[i] in Cats.list: Rectangle {
+            property <bool> on: i == root.selected;
+            height: 40px;
+            border-radius: 20px;
+            background: on ? Theme.primary : transparent;
+            StateLayer {
+                border-radius: parent.border-radius;
+                hovered: item-touch.has-hover && !parent.on;
+                pressed: item-touch.pressed;
+            }
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 12px;
+                spacing: 10px;
+                Icon {
+                    y: (parent.height - self.height) / 2;
+                    icon: cat.icon;
+                    size: 20px;
+                    color: on ? Theme.on-primary : Theme.on-surface-variant;
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: cat.title;
+                    color: on ? Theme.on-primary : Theme.on-surface-variant;
+                    font-size: 14px;
+                    font-weight: on ? 700 : 500;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+            item-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { Actions.open-settings(i); }
+            }
+        }
+    }
+}
+
+// Hub tile of a category: its color, the shape with the icon in the corner, the name.
+component HubTile inherits Rectangle {
+    in property <int> index;
+    property <Category> cat: Cats.list[index];
+    property <color> fill: Cats.fill(cat.hue);
+    property <color> ink: Cats.ink(cat.hue);
+    min-width: 150px;
+    height: 148px;
+    border-radius: 32px;
+    background: fill;
+    clip: true;
+    StateLayer {
+        border-radius: parent.border-radius;
+        tint: root.ink;
+        hovered: touch.has-hover;
+        pressed: touch.pressed;
+    }
+    if cat.shape != "": Glyph {
+        x: parent.width - 96px;
+        y: -20px;
+        width: 116px;
+        height: 116px;
+        shape: cat.shape;
+        color: root.ink;
+    }
+    if cat.shape == "": Rectangle {
+        x: parent.width - 96px;
+        y: -20px;
+        width: 116px;
+        height: 116px;
+        border-top-left-radius: 58px;
+        border-top-right-radius: 58px;
+        border-bottom-left-radius: 16px;
+        border-bottom-right-radius: 16px;
+        background: root.ink;
+    }
+    Icon {
+        x: parent.width - 58px;
+        y: 18px;
+        icon: cat.icon;
+        size: 40px;
+        color: root.fill;
+    }
+    TitleM {
+        x: 16px;
+        y: 108px;
+        width: parent.width - 28px;
+        text: cat.title;
+        color: root.ink;
+        overflow: elide;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Actions.open-settings(root.index); }
+    }
+}
+
+// A wide poster banner of the hub ("Своё", "Сценарии").
+component HubBanner inherits Rectangle {
+    in property <string> title;
+    in property <string> line;
+    in property <color> fill;
+    in property <color> ink;
+    height: 120px;
+    border-radius: 36px;
+    background: fill;
+    clip: true;
+    StateLayer {
+        border-radius: parent.border-radius;
+        tint: root.ink;
+        hovered: touch.has-hover;
+        pressed: touch.pressed;
+    }
+    VerticalLayout {
+        x: 28px;
+        y: 28px;
+        width: 300px;
+        height: 70px;
+        alignment: start;
+        spacing: 2px;
+        DisplayS {
+            text: root.title;
+            color: root.ink;
+        }
+        BodyL {
+            text: root.line;
+            color: root.ink;
+        }
+    }
+    @children
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Actions.setting-command("soon"); }
+    }
+}
+
+export component SettingsPage {
+    // The page's width, from the flickable it scrolls in.
+    in property <length> avail;
+    VerticalLayout {
+        // Hub: the current look, the "Своё" and "Сценарии" banners, the category tiles.
+        if AppState.settings-category < 0: VerticalLayout {
+            padding-left: 40px;
+            padding-right: 28px;
+            padding-top: 12px;
+            padding-bottom: 24px;
+            spacing: 16px;
+            DisplayL {
+                height: 66px;
+                text: "Настройки";
+                vertical-alignment: center;
+            }
+            Rectangle {
+                height: 180px;
+                border-radius: 40px;
+                background: Theme.surface-container-high;
+                clip: true;
+                MiniApp {
+                    x: parent.width - 252px;
+                    y: 16px;
+                    width: 228px;
+                    height: 148px;
+                    look: AppState.settings-look;
+                }
+                VerticalLayout {
+                    x: 32px;
+                    y: 24px;
+                    width: parent.width - 300px;
+                    height: 140px;
+                    alignment: start;
+                    spacing: 12px;
+                    VerticalLayout {
+                        LabelMEm {
+                            text: "ТЕКУЩИЙ ОБРАЗ";
+                            color: Theme.primary-text;
+                        }
+                        DisplayL { text: Looks.names[AppState.settings-look]; }
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        Button {
+                            icon: SetArt.icon-sparkle;
+                            text: "Сменить образ";
+                            clicked => { Actions.open-settings(0); }
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 16px;
+                HubBanner {
+                    horizontal-stretch: 1;
+                    title: "Своё";
+                    line: "Шрифты, картинки, формы";
+                    fill: Theme.lime;
+                    ink: Theme.on-lime;
+                    Glyph {
+                        x: parent.width - 196px;
+                        y: 16px;
+                        width: 88px;
+                        height: 88px;
+                        shape: Glyphs.softburst;
+                        color: Theme.on-lime;
+                    }
+                    Rectangle {
+                        x: parent.width - 104px;
+                        y: 16px;
+                        width: 88px;
+                        height: 88px;
+                        Glyph {
+                            width: 88px;
+                            height: 88px;
+                            shape: Glyphs.vsunny;
+                            color: Theme.on-lime;
+                        }
+                        DisplayS {
+                            width: 88px;
+                            height: 88px;
+                            text: "Aa";
+                            color: Theme.lime;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                HubBanner {
+                    horizontal-stretch: 1;
+                    title: "Сценарии";
+                    line: "Если одно, то другое";
+                    fill: Theme.sky;
+                    ink: Theme.on-sky;
+                    HorizontalLayout {
+                        x: parent.width - 196px;
+                        y: 20px;
+                        width: 176px;
+                        height: 80px;
+                        Rectangle {
+                            width: 76px;
+                            border-radius: 24px;
+                            background: Theme.on-sky;
+                            Icon {
+                                x: 20px;
+                                y: 22px;
+                                icon: SetArt.icon-mic;
+                                size: 36px;
+                                color: Theme.sky;
+                            }
+                        }
+                        Icon {
+                            y: 30px;
+                            icon: SetArt.icon-chevron-right;
+                            size: 20px;
+                            color: Theme.on-sky;
+                        }
+                        Rectangle {
+                            width: 76px;
+                            border-radius: 24px;
+                            background: Theme.on-sky;
+                            Icon {
+                                x: 20px;
+                                y: 22px;
+                                icon: Icons.volume;
+                                size: 36px;
+                                color: Theme.sky;
+                            }
+                        }
+                    }
+                }
+            }
+            VerticalLayout {
+                spacing: 12px;
+                for r in 3: HorizontalLayout {
+                    spacing: 12px;
+                    for c in 5: HubTile {
+                        horizontal-stretch: 1;
+                        index: r * 5 + c;
+                    }
+                }
+            }
+        }
+        // Search: «query», the number of matches, and the matching items grouped by
+        // category, each working right here.
+        if AppState.settings-category == -2: VerticalLayout {
+            padding-left: 40px;
+            padding-right: 28px;
+            padding-top: 12px;
+            padding-bottom: 24px;
+            spacing: 16px;
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: start;
+                DisplayM {
+                    text: "«" + AppState.settings-query + "»";
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                CountBadge {
+                    y: (parent.height - self.height) / 2 + 4px;
+                    text: AppState.settings-hits;
+                }
+            }
+            if AppState.settings-sections.length == 0: BodyL {
+                text: "Ничего не нашлось. Попробуйте другое слово.";
+                color: Theme.on-surface-variant;
+            }
+            for section in AppState.settings-sections: SetSectionView {
+                inner: root.avail - 40px - 28px - 40px;
+                section: section;
+            }
+        }
+        // Category: the side list and the detail column (band, then the sections).
+        if AppState.settings-category >= 0: HorizontalLayout {
+            padding-top: 8px;
+            padding-left: 20px;
+            padding-right: 20px;
+            padding-bottom: 32px;
+            spacing: 24px;
+            SettingsNav {
+                selected: AppState.settings-category;
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 24px;
+                alignment: start;
+                CategoryBand {
+                    category: AppState.settings-category;
+                }
+                for section in AppState.settings-sections: SetSectionView {
+                    inner: root.avail - 20px - 232px - 24px - 20px - 40px;
+                    section: section;
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,2294 @@
+// Pages of the main area. They read AppState and report through Actions. Sizes and
+// spacing follow the design (design/src/04-screens-a.js): the body is padded 12/40 and
+// sections sit 20 px apart unless a page says otherwise.
+
+import { Theme, Type, Shape, Motion, Shapes, Prefs } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Glyphs } from "glyphs.slint";
+import { SetArt } from "settings-art.slint";
+import { AppState, Actions, Status, Listing, Stat, RowKind } from "state.slint";
+import { MiniApp, Looks } from "settings.slint";
+import {
+    Icon, Button, ButtonKind, ButtonSize, IconButton, FilterChip, CountBadge, Segmented, Tabs,
+    EmptyMessage, ErrorBox, LoadingBlock, Cover, Avatar, PlayToggle, StatBlock,
+    LinkText, TextField, Logo, LoadingIndicator, StateLayer, Hint, Cookie, Glyph, WaveBars, Artwork,
+    WavyProgress,
+} from "m3.slint";
+import {
+    ListingView, PlayButtons, Carousel, HeroBento, SectionHeader, LikePill,
+} from "rows.slint";
+import {
+    DisplayXXL, DisplayXL, DisplayL, DisplayM, DisplayS, DisplayXS, NumericL, NumericM, TitleL, TitleM, TitleS, BodyL, BodyM, BodyS,
+    LabelL, LabelLEm, LabelM, LabelMEm,
+} from "text.slint";
+
+// Page heading: Display/L in a 66 px row.
+component PageTitle inherits DisplayL {
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+// Count next to a heading, lowered to the middle of the lowercase letters (the text
+// box centers on capitals, which sit higher).
+// `drop` is the design's wrapper padding: the badge sits drop / 2 below the row's middle.
+component HeadBadge {
+    in property <string> text;
+    in property <length> drop: 8px;
+    width: badge.preferred-width;
+    horizontal-stretch: 0;
+    badge := CountBadge {
+        x: 0;
+        y: (root.height - self.height) / 2 + root.drop / 2;
+        text: root.text;
+    }
+}
+
+// Pill in a poster's ink color (the play buttons on colored bands): 40 px, padded 16.
+component InkButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <color> ink;
+    in property <color> paper;
+    callback clicked();
+    height: 40px;
+    width: text != "" ? self.preferred-width : 40px;
+    border-radius: 20px;
+    background: ink;
+    StateLayer {
+        border-radius: parent.border-radius;
+        tint: root.paper;
+        hovered: touch.has-hover;
+        pressed: touch.pressed;
+    }
+    HorizontalLayout {
+        padding-left: text != "" ? 16px : 11px;
+        padding-right: text != "" ? 16px : 11px;
+        spacing: 8px;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            icon: root.icon;
+            size: 18px;
+            color: root.paper;
+        }
+        if text != "": LabelLEm {
+            text: root.text;
+            color: root.paper;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Outlined suggestion chip: 36 px, corners 12.
+component SuggestChip inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 36px;
+    border-radius: 12px;
+    border-width: 1.5px;
+    border-color: Theme.outline-variant;
+    StateLayer {
+        border-radius: parent.border-radius;
+        hovered: touch.has-hover;
+        pressed: touch.pressed;
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        LabelL {
+            text: root.text;
+            color: Theme.on-surface-variant;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Search start: a genre as a 174×118 tile in a poster color, its shape bleeding off the
+// right edge (shapes and colors cycle like in the design).
+component GenreTile inherits Rectangle {
+    in property <string> label;
+    in property <int> index;
+    property <int> hue: mod(index, 6);
+    property <color> fill: hue == 0 ? Theme.primary : hue == 1 ? Theme.lime : hue == 2 ? Theme.tertiary
+        : hue == 3 ? Theme.pink : hue == 4 ? Theme.sky : Theme.secondary;
+    property <color> ink: hue == 0 ? Theme.on-primary : hue == 1 ? Theme.on-lime : hue == 2 ? Theme.on-tertiary
+        : hue == 3 ? Theme.on-pink : hue == 4 ? Theme.on-sky : Theme.on-secondary;
+    // GSH[(i + 3) % 18]: cookie12 arch clover4 squircle softburst gem flower bun puffy
+    // cookie6 semi vsunny leaf burst fan clover8 boom cookie9.
+    property <int> s: mod(index + 3, 18);
+    property <string> path: s == 0 ? Glyphs.cookie12 : s == 2 ? Glyphs.clover4 : s == 4 ? Glyphs.softburst
+        : s == 5 ? Glyphs.gem : s == 6 ? Glyphs.flower : s == 8 ? Glyphs.puffy : s == 9 ? Glyphs.cookie6
+        : s == 11 ? Glyphs.vsunny : s == 13 ? Glyphs.burst : s == 14 ? Glyphs.fan : s == 15 ? Glyphs.clover8
+        : s == 16 ? Glyphs.boom : s == 17 ? Glyphs.cookie9 : "";
+    property <length> side: 124px;
+    property <length> shape-shift-x: touch.has-hover ? (8 + clamp((touch.mouse-x / root.width - 0.5) * 12, -6, 6)) * 1px : 0px;
+    property <length> shape-shift-y: touch.has-hover ? (-5 + clamp((touch.mouse-y / root.height - 0.5) * 8, -4, 4)) * 1px : 0px;
+    width: 174px;
+    height: 118px;
+    border-radius: 28px;
+    background: fill;
+    clip: true;
+    if path != "": Glyph {
+        x: parent.width - 92px + root.shape-shift-x;
+        y: 2px + root.shape-shift-y;
+        width: root.side;
+        height: root.side;
+        shape: root.path;
+        color: root.ink.with-alpha(0.2);
+        animate x { duration: Motion.standard; easing: ease-out; }
+        animate y { duration: Motion.standard; easing: ease-out; }
+    }
+    // arch, squircle, bun, semi and leaf are rounded rectangles.
+    if path == "": Rectangle {
+        x: parent.width - 92px + root.shape-shift-x;
+        y: 2px + root.shape-shift-y;
+        width: root.side;
+        height: root.side;
+        border-top-left-radius: s == 1 || s == 10 ? 62px : s == 3 ? 37px : s == 7 ? 62px : 62px;
+        border-top-right-radius: s == 1 || s == 10 ? 62px : s == 3 ? 37px : s == 7 ? 62px : 12px;
+        border-bottom-right-radius: s == 1 ? 17px : s == 10 ? 8px : s == 3 ? 37px : s == 7 ? 27px : 62px;
+        border-bottom-left-radius: s == 1 ? 17px : s == 10 ? 8px : s == 3 ? 37px : s == 7 ? 27px : 12px;
+        background: root.ink.with-alpha(0.2);
+        animate x { duration: Motion.standard; easing: ease-out; }
+        animate y { duration: Motion.standard; easing: ease-out; }
+    }
+    StateLayer {
+        width: root.width;
+        height: root.height;
+        border-radius: parent.border-radius;
+        tint: root.ink;
+        hovered: touch.has-hover;
+        pressed: touch.pressed;
+    }
+    TitleM {
+        x: 16px;
+        y: 14px;
+        width: parent.width - 32px;
+        text: root.label;
+        color: root.ink;
+        overflow: elide;
+    }
+    touch := TouchArea {
+        width: root.width;
+        height: root.height;
+        mouse-cursor: pointer;
+        clicked => {
+            AppState.query = root.label;
+            Actions.submit-search(root.label);
+        }
+    }
+}
+
+// Home: the bento, then a shelf per genre (header 8 px above its carousel).
+export component HomePage {
+    in property <length> viewport;
+    VerticalLayout {
+        spacing: 20px;
+        if AppState.hero.visible && Prefs.home-top && !AppState.home-offline: HeroBento {
+            hero: AppState.hero;
+        }
+        // No shelf could load: the network is down. Likes and history still work.
+        if AppState.home-offline: EmptyMessage {
+            fill-height: root.viewport;
+            size: 200px;
+            shape: Glyphs.clover4;
+            fill: Theme.error-container;
+            ink: Theme.on-error-container;
+            icon: SetArt.icon-offline;
+            title: "Нет соединения";
+            body: "SoundCloud недоступен. Лайки и история лежат на этом компьютере, а стриминг вернётся вместе с сетью.";
+            HorizontalLayout {
+                spacing: 8px;
+                Button {
+                    size: ButtonSize.large;
+                    icon: Icons.refresh;
+                    text: "Повторить";
+                    clicked => { Actions.retry("home"); }
+                }
+                Button {
+                    size: ButtonSize.large;
+                    kind: ButtonKind.tonal;
+                    icon: Icons.heart;
+                    text: "Открыть лайки";
+                    clicked => { Actions.navigate(2); }
+                }
+            }
+        }
+        if AppState.no-genres: EmptyMessage {
+            fill-height: AppState.hero.visible ? root.viewport - 320px : root.viewport;
+            shape: Glyphs.flower;
+            fill: Theme.tertiary;
+            ink: Theme.on-tertiary;
+            icon: Icons.tune;
+            title: "Подборок пока нет";
+            body: "Выберите любимые жанры, и здесь появятся популярные треки.";
+            Button {
+                size: ButtonSize.large;
+                icon: Icons.tune;
+                text: "Выбрать жанры";
+                clicked => { Actions.edit-genres(); }
+            }
+        }
+        // Rust leaves the shelves out while offline.
+        for shelf[i] in AppState.shelves: VerticalLayout {
+            spacing: 8px;
+            SectionHeader {
+                title: shelf.title;
+                action: shelf.action;
+                clicked => { Actions.shelf-action(i); }
+            }
+            if shelf.status == Status.loading || shelf.status == Status.idle: LoadingBlock {
+                text: "Загружаем подборку…";
+            }
+            // Placeholder cards in the carousel's slots: one large, then small ones.
+            if shelf.status == Status.loading || shelf.status == Status.idle: HorizontalLayout {
+                height: 192px;
+                spacing: 16px;
+                alignment: start;
+                Rectangle {
+                    width: 336px;
+                    border-radius: 28px;
+                    background: Theme.surface-container-high;
+                }
+                for slot in 4: Rectangle {
+                    width: 152px;
+                    border-radius: 28px;
+                    background: Theme.surface-container-high;
+                }
+            }
+            if shelf.status == Status.failed: ErrorBox {
+                text: shelf.message;
+                action: "Повторить";
+                clicked => { Actions.retry("home"); }
+            }
+            if shelf.status == Status.ready && shelf.cards.length == 0: BodyM {
+                text: "Ничего не нашлось";
+                color: Theme.on-surface-variant;
+            }
+            if shelf.status == Status.ready && shelf.cards.length > 0: Carousel {
+                cards: shelf.cards;
+                list: shelf.list;
+            }
+        }
+    }
+}
+
+export component SearchPage {
+    in property <length> viewport;
+    property <bool> nothing: !AppState.search-idle && AppState.search.status == Status.ready && AppState.search.rows.length == 0;
+    VerticalLayout {
+        spacing: 20px;
+        // Start: "Что послушаем?" over a wall of genre tiles, 12 px apart.
+        if AppState.search-idle: VerticalLayout {
+            spacing: 12px;
+            PageTitle {
+                height: 66px;
+                text: "Что послушаем?";
+            }
+            // The last queries, one click to search again.
+            if AppState.recent-searches.length > 0: HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Icon {
+                    y: (parent.height - self.height) / 2;
+                    icon: Icons.history;
+                    size: 20px;
+                }
+                for recent in AppState.recent-searches: SuggestChip {
+                    text: recent;
+                    clicked => {
+                        AppState.query = recent;
+                        Actions.submit-search(recent);
+                    }
+                }
+            }
+        }
+        // Keep rows at the tile height; a stretching flex line can add empty space
+        // below each tile even when its spacing is only 12 px.
+        if AppState.search-idle: Rectangle {
+            property <length> gap: 12px;
+            property <length> tile-width: 174px;
+            property <length> tile-height: 118px;
+            property <int> columns: max(1, floor((self.width + gap) / (tile-width + gap)));
+            property <int> rows: ceil(AppState.genres.length / columns);
+            height: rows * tile-height + max(0, rows - 1) * gap;
+            for genre[i] in AppState.genres: GenreTile {
+                x: mod(i, parent.columns) * (parent.tile-width + parent.gap);
+                y: floor(i / parent.columns) * (parent.tile-height + parent.gap);
+                label: genre.label;
+                index: i;
+            }
+        }
+        // Results: «query», the count and the kind switch.
+        if !AppState.search-idle: HorizontalLayout {
+            spacing: 12px;
+            DisplayM {
+                vertical-alignment: center;
+                overflow: elide;
+                text: "«" + AppState.search-query + "»";
+            }
+            if AppState.search-total != "": HeadBadge {
+                drop: 8px;
+                text: AppState.search-total;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Segmented {
+                y: (parent.height - self.height) / 2;
+                items: ["Треки", "Артисты", "Плейлисты"];
+                selected: AppState.search-kind;
+                select(index) => { Actions.search-kind(index); }
+            }
+        }
+        if nothing: EmptyMessage {
+            fill-height: root.viewport - 80px;
+            shape: Glyphs.cookie4;
+            fill: Theme.surface-container-high;
+            ink: Theme.on-surface-variant;
+            icon: Icons.search;
+            title: "Ничего не найдено";
+            body: "Попробуйте другой запрос или посмотрите жанры.";
+            HorizontalLayout {
+                spacing: 8px;
+                for g in ["lofi", "house", "ambient"]: SuggestChip {
+                    text: g;
+                    clicked => {
+                        AppState.query = g;
+                        Actions.submit-search(g);
+                    }
+                }
+            }
+        }
+        // The access key was refused and could not be renewed.
+        if AppState.search-key-failed: ErrorBox {
+            text: "Ключ доступа устарел, а обновить его не получилось. Проверьте соединение.";
+            action: "Обновить ключ";
+            clicked => { Actions.retry("key"); }
+        }
+        if AppState.search-key-failed: EmptyMessage {
+            fill-height: root.viewport - 180px;
+            shape: Glyphs.boom;
+            fill: Theme.error-container;
+            ink: Theme.on-error-container;
+            icon: SetArt.icon-key;
+            title: "Поиск временно недоступен";
+            body: "Клиент сам повторит запрос, как только получит свежий ключ.";
+        }
+        if !AppState.search-idle && !nothing && !AppState.search-key-failed: ListingView {
+            listing: AppState.search;
+            retry: "search";
+            skeleton: true;
+        }
+    }
+}
+
+// Likes: a 176 px pink band with hearts, 16 px above the list. History: a Display/L
+// heading with the count and the play buttons, 12 px above the list.
+export component CollectionListPage {
+    in property <length> viewport;
+    in property <string> empty-icon;
+    in property <string> empty-title;
+    in property <string> empty-body;
+    in property <bool> band;
+    in property <string> empty-shape;
+    in property <color> empty-fill: Theme.tertiary;
+    in property <color> empty-ink: Theme.on-tertiary;
+    property <bool> has-rows: AppState.collection.rows.length > 0;
+    VerticalLayout {
+        spacing: band ? 16px : 12px;
+        if band && has-rows: Rectangle {
+            height: 176px;
+            border-radius: 36px;
+            background: Theme.pink;
+            clip: true;
+            Glyph {
+                x: parent.width - 314px;
+                y: -40px;
+                width: 300px;
+                height: 276px;
+                shape: Glyphs.heart;
+                color: Theme.on-pink;
+            }
+            Glyph {
+                x: parent.width - 424px;
+                y: 52px;
+                width: 110px;
+                height: 100px;
+                shape: Glyphs.heart;
+                color: Theme.pink-container;
+            }
+            VerticalLayout {
+                x: 32px;
+                y: 22px;
+                width: parent.width - 440px;
+                alignment: start;
+                DisplayL {
+                    text: AppState.list-title;
+                    color: Theme.on-pink;
+                }
+                BodyL {
+                    text: AppState.list-meta;
+                    color: Theme.on-pink;
+                    overflow: elide;
+                }
+            }
+            HorizontalLayout {
+                x: 32px;
+                y: 120px;
+                width: parent.width - 64px;
+                height: 40px;
+                spacing: 8px;
+                alignment: start;
+                InkButton {
+                    icon: Icons.play;
+                    text: "Слушать";
+                    ink: Theme.on-pink;
+                    paper: Theme.pink;
+                    clicked => { Actions.play-list(AppState.collection.list); }
+                }
+                InkButton {
+                    icon: Icons.shuffle;
+                    ink: Theme.on-pink;
+                    paper: Theme.pink;
+                    clicked => { Actions.shuffle-list(AppState.collection.list); }
+                }
+                if root.band: InkButton {
+                    icon: Icons.refresh;
+                    text: "Импорт из SoundCloud";
+                    ink: Theme.on-pink;
+                    paper: Theme.pink;
+                    clicked => { Actions.setting-command("oauth-import-likes"); }
+                }
+            }
+        }
+        if !band && has-rows: HorizontalLayout {
+            spacing: 12px;
+            height: 66px;
+            PageTitle { text: AppState.list-title; }
+            if AppState.list-count != "": HeadBadge {
+                drop: 10px;
+                text: AppState.list-count;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            PlayButtons {
+                y: (parent.height - self.height) / 2;
+                list: AppState.collection.list;
+            }
+        }
+        if !has-rows: EmptyMessage {
+            fill-height: root.viewport;
+            shape: root.empty-shape;
+            fill: root.empty-fill;
+            ink: root.empty-ink;
+            icon: root.empty-icon;
+            title: root.empty-title;
+            body: root.empty-body;
+            if root.band: HorizontalLayout {
+                spacing: 8px;
+                alignment: center;
+                Button {
+                    size: ButtonSize.medium;
+                    kind: ButtonKind.filled;
+                    icon: Icons.refresh;
+                    text: "Импортировать из SoundCloud";
+                    clicked => { Actions.setting-command("oauth-import-likes"); }
+                }
+                Button {
+                    size: ButtonSize.medium;
+                    kind: ButtonKind.tonal;
+                    icon: Icons.search;
+                    text: "Найти музыку";
+                    clicked => { Actions.navigate(1); }
+                }
+            }
+        }
+        if has-rows: ListingView {
+            listing: AppState.collection;
+        }
+    }
+}
+
+// Artist counters as tonal pills sharing the row (the last one, plays, in primary
+// container); each opens its tab.
+component StatPills {
+    in property <[Stat]> stats;
+    HorizontalLayout {
+        spacing: 8px;
+        for stat[i] in stats: Rectangle {
+            property <bool> accent: i == stats.length - 1;
+            horizontal-stretch: 1;
+            border-radius: 24px;
+            background: accent ? Theme.primary-container : Theme.surface-container-low;
+            StateLayer {
+                border-radius: parent.border-radius;
+                tint: accent ? Theme.on-primary-container : Theme.on-surface;
+                hovered: pill-touch.has-hover;
+                pressed: pill-touch.pressed;
+            }
+            VerticalLayout {
+                padding-top: 14px;
+                padding-bottom: 14px;
+                padding-left: 20px;
+                padding-right: 20px;
+                NumericL {
+                    text: stat.value;
+                    color: accent ? Theme.on-primary-container : Theme.on-surface;
+                    overflow: elide;
+                }
+                LabelM {
+                    text: stat.label;
+                    color: accent ? Theme.on-primary-container : Theme.on-surface-variant;
+                    overflow: elide;
+                }
+            }
+            pill-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { Actions.artist-tab(stat.tab); }
+            }
+        }
+    }
+}
+
+// Artist: a 216 px banner darkened toward its bottom, the cookie avatar on a surface
+// ring overlapping it, the name with the verified mark, play buttons on the right; then
+// the counters, the description, the tabs and the list (sections 16 px apart).
+export component ArtistPage {
+    VerticalLayout {
+        spacing: 16px;
+        Rectangle {
+            height: 340px;
+            Rectangle {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: 216px;
+                border-radius: 36px;
+                clip: true;
+                background: Theme.surface-container-high;
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: AppState.artist.banner;
+                    image-fit: cover;
+                }
+                Rectangle {
+                    background: @linear-gradient(0deg, Theme.surface.with-alpha(0.7) 0%, Theme.surface.with-alpha(0) 60%);
+                }
+            }
+            Glyph {
+                x: 20px;
+                y: 124px;
+                width: 176px;
+                height: 176px;
+                shape: Glyphs.cookie12;
+                color: Theme.surface;
+            }
+            // The picture is clipped to a circle and the cookie cut out of it in the
+            // surface color, so the mask never shows over the banner.
+            Rectangle {
+                x: 28px;
+                y: 132px;
+                width: 160px;
+                height: 160px;
+                border-radius: 80px;
+                clip: true;
+                background: Theme.secondary-container;
+                if AppState.artist.avatar.width == 0: Icon {
+                    x: 48px;
+                    y: 48px;
+                    icon: Icons.person;
+                    size: 64px;
+                    color: Theme.on-secondary-container;
+                }
+                Image {
+                    width: 160px;
+                    height: 160px;
+                    source: AppState.artist.avatar;
+                    image-fit: cover;
+                }
+                Path {
+                    width: 160px;
+                    height: 160px;
+                    viewbox-width: 160;
+                    viewbox-height: 160;
+                    commands: Shapes.cutout(160, 12, 0.1, 0);
+                    fill: Theme.surface;
+                    fill-rule: evenodd;
+                }
+            }
+            VerticalLayout {
+                x: 208px;
+                y: 228px;
+                width: parent.width - 208px - artist-actions.preferred-width - 16px;
+                height: 100px;
+                alignment: start;
+                spacing: 2px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: start;
+                    DisplayM {
+                        text: AppState.artist.name;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                    if AppState.artist.verified: Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: 28px;
+                        height: 28px;
+                        border-radius: 14px;
+                        background: Theme.primary;
+                        Icon {
+                            x: 4px;
+                            y: 4px;
+                            icon: Icons.check;
+                            size: 20px;
+                            color: Theme.on-primary;
+                        }
+                    }
+                }
+                if AppState.artist.location != "": HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    Icon {
+                        y: (parent.height - self.height) / 2;
+                        icon: Icons.location;
+                        size: 18px;
+                    }
+                    BodyM {
+                        text: AppState.artist.location;
+                        color: Theme.on-surface-variant;
+                    }
+                }
+            }
+            artist-actions := HorizontalLayout {
+                x: parent.width - artist-actions.preferred-width;
+                y: 236px;
+                height: 48px;
+                spacing: 8px;
+                if AppState.artist.popular-list >= 0: PlayButtons {
+                    list: AppState.artist.popular-list;
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    size: 44px;
+                    tonal: true;
+                    icon: SetArt.icon-open;
+                    hint: "Открыть на SoundCloud";
+                    clicked => { Actions.open-web(); }
+                }
+            }
+        }
+        StatPills {
+            stats: AppState.artist.stats;
+        }
+        if AppState.artist.description != "": Rectangle {
+            background: Theme.surface-container-low;
+            border-radius: 24px;
+            VerticalLayout {
+                padding-left: 20px;
+                padding-right: 20px;
+                padding-top: 14px;
+                padding-bottom: 14px;
+                BodyM {
+                    text: AppState.artist.description;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        Tabs {
+            items: ["Популярное", "Треки", "Альбомы", "Плейлисты", "Репосты", "Лайки", "Подписки", "Подписчики"];
+            selected: AppState.artist.tab;
+            select(index) => { Actions.artist-tab(index); }
+        }
+        ListingView {
+            listing: AppState.artist.listing;
+            retry: "page";
+        }
+    }
+}
+
+// Playlist, radio and own playlist pages: a header card with the cover art faded into
+// the surface behind it, the cover as an arch (radio: a sun with a badge), the label,
+// title, author and details, and the actions; the tracks under it, 16 px apart.
+export component CollectionPage {
+    in property <bool> local;
+    in property <length> viewport;
+    property <bool> radio: AppState.playlist.radio;
+    property <bool> empty: AppState.playlist.listing.status == Status.ready && AppState.playlist.listing.rows.length == 0;
+    VerticalLayout {
+        spacing: 16px;
+        Rectangle {
+            height: 236px;
+            border-radius: 36px;
+            clip: true;
+            background: Theme.surface-container-high;
+            if AppState.playlist.cover.width > 0: Image {
+                width: parent.width;
+                height: parent.height;
+                source: AppState.playlist.cover;
+                image-fit: cover;
+            }
+            if AppState.playlist.cover.width > 0: Rectangle {
+                background: @linear-gradient(90deg, Theme.surface.with-alpha(0.62) 0%, Theme.surface.with-alpha(0.97) 100%);
+            }
+            // Arch: radii 88 on top, 25 at the bottom.
+            if !radio: Rectangle {
+                x: 28px;
+                y: 16px;
+                width: 176px;
+                height: 204px;
+                border-top-left-radius: 88px;
+                border-top-right-radius: 88px;
+                border-bottom-left-radius: 25px;
+                border-bottom-right-radius: 25px;
+                clip: true;
+                background: AppState.playlist.tone == 0 ? Theme.primary-container
+                    : AppState.playlist.tone == 1 ? Theme.secondary-container
+                    : AppState.playlist.tone == 2 ? Theme.tertiary-container
+                    : Theme.surface-container-highest;
+                if AppState.playlist.cover.width == 0: Icon {
+                    x: 56px;
+                    y: 70px;
+                    icon: Icons.library;
+                    size: 64px;
+                    color: Theme.on-surface-variant;
+                }
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: AppState.playlist.cover;
+                    image-fit: cover;
+                }
+            }
+            // Radio: a soft sun with the cover inside its valleys, and the radio badge.
+            if radio: Rectangle {
+                x: 28px;
+                y: 30px;
+                width: 176px;
+                height: 176px;
+                Glyph {
+                    width: 176px;
+                    height: 176px;
+                    shape: Glyphs.softburst;
+                    color: Theme.primary-container;
+                }
+                Rectangle {
+                    x: 18px;
+                    y: 18px;
+                    width: 140px;
+                    height: 140px;
+                    border-radius: 70px;
+                    clip: true;
+                    Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: AppState.playlist.cover;
+                        image-fit: cover;
+                    }
+                }
+            }
+            if radio: Rectangle {
+                x: 150px;
+                y: 142px;
+                width: 60px;
+                height: 60px;
+                border-radius: 30px;
+                background: Theme.primary;
+                Icon {
+                    x: 14px;
+                    y: 14px;
+                    icon: Icons.radio;
+                    size: 32px;
+                    color: Theme.on-primary;
+                }
+            }
+            VerticalLayout {
+                x: 232px;
+                y: 22px;
+                width: parent.width - 232px - 28px;
+                height: 200px;
+                alignment: start;
+                spacing: 4px;
+                LabelLEm {
+                    text: AppState.playlist.label;
+                    color: Theme.primary-text;
+                }
+                DisplayM {
+                    text: AppState.playlist.title;
+                    overflow: elide;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    if AppState.playlist.author != "": LinkText {
+                        horizontal-stretch: 0;
+                        text: AppState.playlist.author;
+                        color: Theme.primary-text;
+                        font-size: 14px;
+                        font-weight: 600;
+                        clicked => { Actions.playlist-author(); }
+                    }
+                    BodyM {
+                        text: AppState.playlist.details;
+                        color: Theme.on-surface-variant;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+                Rectangle { height: 12px; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    if AppState.playlist.listing.rows.length > 0: PlayButtons {
+                        list: AppState.playlist.listing.list;
+                    }
+                    if local: IconButton {
+                        size: 44px;
+                        tonal: true;
+                        icon: Icons.edit;
+                        hint: "Переименовать";
+                        clicked => { Actions.local-action(1); }
+                    }
+                    if local: IconButton {
+                        size: 44px;
+                        tonal: true;
+                        icon: Icons.upload;
+                        hint: "Экспорт в SoundCloud";
+                        clicked => { Actions.local-action(3); }
+                    }
+                    if local: IconButton {
+                        size: 44px;
+                        tonal: true;
+                        icon: Icons.delete;
+                        hint: "Удалить";
+                        clicked => { Actions.local-action(2); }
+                    }
+                }
+            }
+        }
+        if local && empty: EmptyMessage {
+            fill-height: root.viewport - 252px;
+            size: 120px;
+            fill: Theme.tertiary;
+            ink: Theme.on-tertiary;
+            icon: Icons.note;
+            title: "Здесь пока пусто";
+            body: "Добавляйте треки через меню ⋮ у любого трека.";
+        }
+        if !(local && empty): ListingView {
+            listing: AppState.playlist.listing;
+            retry: local ? "" : "page";
+        }
+    }
+}
+
+// Own playlists: the heading with "create" and "import", the lime import card, then the
+// grid of arches led by the "new playlist" tile (sections 20 px apart).
+export component PlaylistsPage {
+    in property <length> viewport;
+    property <bool> empty: AppState.local-playlists.status == Status.ready && AppState.local-playlists.rows.length == 0;
+    VerticalLayout {
+        spacing: 20px;
+        HorizontalLayout {
+            spacing: 12px;
+            height: 66px;
+            PageTitle { text: "Плейлисты"; }
+            Rectangle { horizontal-stretch: 1; }
+            Button {
+                y: (parent.height - self.height) / 2;
+                size: ButtonSize.medium;
+                icon: Icons.playlist-add;
+                text: "Создать плейлист";
+                clicked => { Actions.open-create(); }
+            }
+            Button {
+                y: (parent.height - self.height) / 2;
+                size: ButtonSize.medium;
+                kind: ButtonKind.tonal;
+                icon: Icons.link;
+                text: "Импорт из SoundCloud";
+                clicked => { Actions.toggle-import(); }
+            }
+        }
+        // Import card: a lime poster, padded 24, with the link field in its ink color.
+        if AppState.import-open: Rectangle {
+            background: Theme.lime;
+            border-radius: 32px;
+            VerticalLayout {
+                padding: 24px;
+                spacing: 12px;
+                DisplayS {
+                    text: "Импорт плейлиста";
+                    color: Theme.on-lime;
+                }
+                BodyM {
+                    text: "Вставьте ссылку на плейлист или альбом: soundcloud.com/…/sets/… или on.soundcloud.com/…";
+                    color: Theme.on-lime;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    height: 56px;
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        border-radius: 28px;
+                        background: Theme.on-lime;
+                        HorizontalLayout {
+                            padding-left: 20px;
+                            padding-right: 20px;
+                            spacing: 10px;
+                            Icon {
+                                y: (parent.height - self.height) / 2;
+                                icon: Icons.link;
+                                size: 22px;
+                                color: Theme.lime;
+                            }
+                            TextInput {
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                                text <=> AppState.import-link;
+                                enabled: !AppState.import-busy;
+                                color: Theme.lime;
+                                selection-background-color: Theme.lime.with-alpha(0.3);
+                                font-size: 16px;
+                                single-line: true;
+                                accepted => { Actions.import-submit(); }
+                                if self.text == "": BodyL {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    text: "https://soundcloud.com/…/sets/…";
+                                    color: Theme.lime.with-alpha(0.7);
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                    if AppState.import-busy: HorizontalLayout {
+                        padding-left: 20px;
+                        padding-right: 20px;
+                        spacing: 10px;
+                        LoadingIndicator {
+                            y: (parent.height - self.height) / 2;
+                            size: 28px;
+                            color: Theme.on-lime;
+                        }
+                        TitleS {
+                            text: "Загружаем треки…";
+                            color: Theme.on-lime;
+                            vertical-alignment: center;
+                        }
+                    }
+                    if !AppState.import-busy: Rectangle {
+                        border-radius: 28px;
+                        background: Theme.on-lime;
+                        StateLayer {
+                            border-radius: parent.border-radius;
+                            tint: Theme.lime;
+                            hovered: import-touch.has-hover;
+                            pressed: import-touch.pressed;
+                        }
+                        HorizontalLayout {
+                            padding-left: 24px;
+                            padding-right: 24px;
+                            TitleS {
+                                text: "Импортировать";
+                                color: Theme.lime;
+                                vertical-alignment: center;
+                            }
+                        }
+                        import-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { Actions.import-submit(); }
+                        }
+                    }
+                    if !AppState.import-busy: Rectangle {
+                        border-radius: 28px;
+                        StateLayer {
+                            border-radius: parent.border-radius;
+                            tint: Theme.on-lime;
+                            hovered: cancel-touch.has-hover;
+                            pressed: cancel-touch.pressed;
+                        }
+                        HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            TitleS {
+                                text: "Отмена";
+                                color: Theme.on-lime;
+                                vertical-alignment: center;
+                            }
+                        }
+                        cancel-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { Actions.toggle-import(); }
+                        }
+                    }
+                }
+                if AppState.import-error != "": ErrorBox {
+                    text: AppState.import-error;
+                }
+            }
+        }
+        if empty && !AppState.import-open: EmptyMessage {
+            fill-height: root.viewport - 86px;
+            fill: Theme.tertiary;
+            ink: Theme.on-tertiary;
+            icon: Icons.library;
+            title: "Своих плейлистов пока нет";
+            body: "Создайте новый или импортируйте по ссылке с SoundCloud.";
+        }
+        if !empty || AppState.import-open: ListingView {
+            listing: AppState.local-playlists;
+            create: true;
+        }
+    }
+}
+
+// The page's big waveform: WaveBars bound to the open track, reporting the hover spot.
+component TrackBars inherits WaveBars {
+    out property <float> hover-at: self.hover;
+    key: AppState.track.waveform-key;
+    progress: max(AppState.track-progress, 0);
+    // A notch bolder than the dock's (4 / 3 by default).
+    bar: Prefs.wave-bar + 1;
+    gap: Prefs.wave-gap + 1;
+    seek(fraction) => { Actions.track-seek(fraction); }
+}
+
+// The track's waveform block (180 px): the comment left at the current moment as a
+// tertiary pill with a caret, the 112 px waveform (4 px bars, 3 apart) with a hover
+// time, and commenters' avatars at their moments under it.
+component TrackWaveform {
+    height: 68px + Prefs.wave-page-height * 1px;
+    property <float> hover: wave.hover;
+
+    pure function clock(ms: float) -> string {
+        let total = floor(max(ms, 0) / 1000);
+        let minutes = floor(total / 60);
+        let seconds = mod(total, 60);
+        return minutes + ":" + (seconds < 10 ? "0" : "") + seconds;
+    }
+
+    if AppState.live-visible && Prefs.live-comment: Rectangle {
+        property <length> tip: AppState.live-at * root.width;
+        property <length> card-w: min(root.width, live-row.preferred-width);
+        x: clamp(tip - card-w / 2, 0, root.width - card-w);
+        y: 0;
+        width: card-w;
+        height: 36px;
+        border-radius: 18px;
+        background: Theme.tertiary-container;
+        live-row := HorizontalLayout {
+            padding-left: 6px;
+            padding-right: 14px;
+            spacing: 8px;
+            Avatar {
+                y: 6px;
+                size: 24px;
+                source: AppState.live-avatar;
+            }
+            LabelMEm {
+                text: AppState.live-name;
+                color: Theme.on-tertiary-container;
+                vertical-alignment: center;
+            }
+            LabelL {
+                text: AppState.live-body;
+                color: Theme.on-tertiary-container;
+                vertical-alignment: center;
+                overflow: elide;
+                max-width: 360px;
+            }
+        }
+        Path {
+            x: clamp(tip - parent.x - 6px, 12px, parent.width - 24px);
+            y: parent.height;
+            width: 12px;
+            height: 7px;
+            viewbox-width: 12;
+            viewbox-height: 7;
+            commands: "M0 0 L12 0 L6 7 Z";
+            fill: Theme.tertiary-container;
+        }
+    }
+    wave := Rectangle {
+        y: 48px;
+        height: Prefs.wave-page-height * 1px;
+        property <float> hover: bars.hover-at;
+        bars := TrackBars {
+            width: parent.width;
+            height: parent.height;
+        }
+        if bars.hover-at >= 0: Rectangle {
+            property <length> w: time-label.preferred-width + 16px;
+            x: clamp(root.width * bars.hover-at - w / 2, 0, root.width - w);
+            y: -26px;
+            width: w;
+            height: 22px;
+            border-radius: 11px;
+            background: Theme.inverse-surface;
+            time-label := LabelMEm {
+                text: clock(AppState.track.duration-ms * bars.hover-at);
+                color: Theme.inverse-on-surface;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+    // Commenters at their moments.
+    Rectangle {
+        y: 40px + Prefs.wave-page-height * 1px;
+        height: 28px;
+        visible: Prefs.comment-avatars;
+        for marker[i] in AppState.track.markers: Rectangle {
+            x: clamp(marker.at * root.width - 12px, 0, root.width - 24px);
+            y: 2px;
+            width: 24px;
+            height: 24px;
+            Avatar {
+                size: 24px;
+                source: marker.avatar;
+            }
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { Actions.marker-seek(i); }
+                Tooltip {
+                    text: @markdown("**\{marker.heading}**\n\n\{marker.body}");
+                }
+            }
+        }
+    }
+}
+
+// Track header: a 408 px card. Play toggle (96) and the title block at the top left, the
+// cover (232 squircle, a cookie while playing) at the top right with the counters under
+// it, the waveform block across, the actions along the bottom.
+component TrackHero inherits Rectangle {
+    height: 296px + Prefs.wave-page-height * 1px;
+    background: Theme.surface-container-low;
+    border-radius: 40px;
+    clip: true;
+
+    property <length> side-x: self.width - 256px;
+
+    PlayToggle {
+        x: 28px;
+        y: 28px;
+        size: 96px;
+        playing: AppState.track.playing;
+        clicked => { Actions.track-toggle(); }
+    }
+    VerticalLayout {
+        x: 140px;
+        y: 24px;
+        width: root.side-x - 140px - 16px;
+        height: 104px;
+        alignment: start;
+        spacing: 2px;
+        DisplayM {
+            text: AppState.track.title;
+            overflow: elide;
+        }
+        LinkText {
+            height: 28px;
+            text: AppState.track.artist;
+            color: Theme.primary-text;
+            font-size: 22px;
+            font-weight: 600;
+            clicked => { Actions.track-artist(); }
+        }
+        if AppState.track.meta != "": LabelM {
+            text: AppState.track.meta;
+            color: Theme.on-surface-variant;
+            overflow: elide;
+        }
+    }
+    Artwork {
+        x: root.side-x;
+        y: 24px;
+        size: 232px;
+        source: AppState.track.cover;
+        tone: AppState.track.tone;
+        active: AppState.track.playing;
+        spinning: AppState.track.playing;
+        spin-image: false;
+        backdrop: Theme.surface-container-low;
+    }
+    HorizontalLayout {
+        x: root.side-x;
+        y: 268px;
+        width: 232px;
+        alignment: space-between;
+        for stat in AppState.track.stats: VerticalLayout {
+            NumericM { text: stat.value; }
+            LabelM {
+                text: stat.label;
+                color: Theme.on-surface-variant;
+            }
+        }
+    }
+    TrackWaveform {
+        x: 28px;
+        y: 140px;
+        width: root.side-x - 28px - 16px;
+    }
+    HorizontalLayout {
+        x: 28px;
+        y: 232px + Prefs.wave-page-height * 1px;
+        height: 48px;
+        spacing: 8px;
+        Button {
+            size: ButtonSize.medium;
+            kind: AppState.track.liked ? ButtonKind.filled : ButtonKind.tonal;
+            icon: AppState.track.liked ? Icons.heart-filled : Icons.heart;
+            text: AppState.track.likes-label;
+            clicked => {
+                Actions.heart-at(self.absolute-position.x + 24px, self.absolute-position.y + 24px);
+                Actions.track-action(0);
+            }
+        }
+        Button {
+            size: ButtonSize.medium;
+            kind: ButtonKind.tonal;
+            icon: Icons.radio;
+            text: "Радио";
+            clicked => { Actions.track-action(1); }
+        }
+        Button {
+            size: ButtonSize.medium;
+            kind: ButtonKind.tonal;
+            icon: Icons.next;
+            text: "Играть следующим";
+            clicked => { Actions.track-action(2); }
+        }
+        Button {
+            size: ButtonSize.medium;
+            kind: ButtonKind.tonal;
+            icon: Icons.queue;
+            text: "В очередь";
+            clicked => { Actions.track-action(3); }
+        }
+        IconButton {
+            y: (parent.height - self.height) / 2;
+            size: 44px;
+            tonal: true;
+            icon: SetArt.icon-open;
+            hint: "Открыть на SoundCloud";
+            clicked => { Actions.open-web(); }
+        }
+    }
+}
+
+// Description, tags and comments (sections 16 px apart).
+component TrackDetails {
+    VerticalLayout {
+        spacing: 16px;
+        alignment: start;
+        if AppState.track.description != "": VerticalLayout {
+            spacing: 8px;
+            DisplayXS { text: "Описание"; }
+            // The full text is laid out once; only the visible height animates, so the
+            // text unrolls, and the cut-off edge fades into the page.
+            description := Rectangle {
+                property <length> full: body.preferred-height;
+                property <length> collapsed: min(full, 80px);
+                height: AppState.track.expanded ? full : collapsed;
+                animate height { duration: 450ms; easing: ease-out; }
+                clip: true;
+                body := BodyM {
+                    y: 0;
+                    width: parent.width;
+                    height: self.preferred-height;
+                    text: AppState.track.description;
+                    wrap: word-wrap;
+                }
+                Rectangle {
+                    y: parent.height - self.height;
+                    height: 30px;
+                    background: @linear-gradient(180deg, Theme.surface.with-alpha(0) 0%, Theme.surface 100%);
+                    opacity: AppState.track.expanded ? 0 : 1;
+                    animate opacity { duration: 300ms; }
+                    visible: description.full > description.collapsed + 1px;
+                }
+            }
+            // Shown with `visible`, not `if`: the width of the text must not depend on it.
+            HorizontalLayout {
+                alignment: start;
+                visible: description.full > description.collapsed + 1px;
+                height: self.visible ? 40px : 0px;
+                Button {
+                    kind: ButtonKind.text;
+                    text: AppState.track.expanded ? "Свернуть" : "Показать полностью";
+                    clicked => { Actions.expand-description(); }
+                }
+            }
+        }
+        if AppState.track.tags.length > 0: FlexboxLayout {
+            spacing: 8px;
+            for tag[i] in AppState.track.tags: SuggestChip {
+                text: "#" + tag;
+                clicked => { Actions.tag(i); }
+            }
+        }
+        if Prefs.track-comments: HorizontalLayout {
+            spacing: 12px;
+            alignment: start;
+            DisplayXS {
+                text: "Комментарии";
+                vertical-alignment: center;
+            }
+            if AppState.track.comment-count != "": HeadBadge {
+                drop: 4px;
+                text: AppState.track.comment-count;
+            }
+        }
+        if Prefs.track-comments && (AppState.track.comments-status == Status.loading || AppState.track.comments-status == Status.idle): LoadingBlock {
+            text: "Загружаем комментарии…";
+        }
+        if Prefs.track-comments && AppState.track.comments-status == Status.failed: ErrorBox {
+            text: AppState.track.comments-message;
+            action: "Повторить";
+            clicked => { Actions.retry("comments"); }
+        }
+        if Prefs.track-comments && AppState.track.comments-status == Status.ready && AppState.track.comments.length == 0: BodyM {
+            text: "Комментариев пока нет";
+            color: Theme.on-surface-variant;
+        }
+        // Comment: 40 px avatar, name (Title/S), the moment as a pill, how long ago, text.
+        for comment[i] in Prefs.track-comments ? AppState.track.comments : []: HorizontalLayout {
+            // Comments from the last "Показать ещё" fade in.
+            property <float> shown: i < AppState.track.revealed-from ? 1 : 0;
+            init => { self.shown = 1; }
+            animate shown { duration: 500ms; easing: ease-out; }
+            opacity: shown;
+            spacing: 12px;
+            Rectangle {
+                width: 40px;
+                height: 40px;
+                Avatar {
+                    size: 40px;
+                    source: comment.avatar;
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Actions.comment-profile(i); }
+                    Hint { text: "Открыть профиль"; }
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    height: 22px;
+                    LinkText {
+                        horizontal-stretch: 0;
+                        max-width: 240px;
+                        text: comment.name;
+                        font-size: 14px;
+                        font-weight: 600;
+                        clicked => { Actions.comment-profile(i); }
+                    }
+                    if comment.stamp != "": Rectangle {
+                        height: 22px;
+                        border-radius: 11px;
+                        background: Theme.primary-container;
+                        StateLayer {
+                            border-radius: parent.border-radius;
+                            tint: Theme.on-primary-container;
+                            hovered: stamp-touch.has-hover;
+                            pressed: stamp-touch.pressed;
+                        }
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            LabelMEm {
+                                text: comment.stamp;
+                                color: Theme.on-primary-container;
+                                vertical-alignment: center;
+                            }
+                        }
+                        stamp-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { Actions.comment-seek(i); }
+                            Hint { text: "Слушать с этого места"; }
+                        }
+                    }
+                    LabelM {
+                        text: comment.ago;
+                        color: Theme.on-surface-variant;
+                        vertical-alignment: center;
+                    }
+                }
+                BodyM {
+                    text: comment.body;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        if AppState.track.comments-error != "": ErrorBox {
+            text: AppState.track.comments-error;
+            action: "Повторить";
+            clicked => { Actions.more-comments(); }
+        }
+        if AppState.track.comments-loading-more: LoadingBlock {
+            text: "Загружаем ещё…";
+        }
+        if Prefs.track-comments && AppState.track.comments-more && !AppState.track.comments-loading-more: HorizontalLayout {
+            alignment: start;
+            Button {
+                size: ButtonSize.medium;
+                kind: ButtonKind.tonal;
+                text: "Показать ещё";
+                clicked => { Actions.more-comments(); }
+            }
+        }
+    }
+}
+
+// Sidebar (320 px, 14 apart): the artist card, related tracks, playlists with the track
+// and the people who like it.
+component TrackSidebar {
+    VerticalLayout {
+        spacing: 14px;
+        alignment: start;
+        Rectangle {
+            background: Theme.surface-container-low;
+            border-radius: 28px;
+            VerticalLayout {
+                padding: 16px;
+                spacing: 12px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    // A cookie-12 picture: a circle with the cookie cut out in the card color.
+                    Rectangle {
+                        width: 56px;
+                        height: 56px;
+                        border-radius: 28px;
+                        clip: true;
+                        Avatar {
+                            size: 56px;
+                            source: AppState.track.artist-avatar;
+                        }
+                        Path {
+                            width: 56px;
+                            height: 56px;
+                            viewbox-width: 56;
+                            viewbox-height: 56;
+                            commands: Shapes.cutout(56, 12, 0.1, 0);
+                            fill: Theme.surface-container-low;
+                            fill-rule: evenodd;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        TitleM {
+                            text: AppState.track.artist;
+                            overflow: elide;
+                        }
+                        if AppState.track.artist-followers != "": BodyS {
+                            text: AppState.track.artist-followers;
+                            color: Theme.on-surface-variant;
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    Button {
+                        kind: ButtonKind.tonal;
+                        icon: Icons.person;
+                        text: "Профиль";
+                        clicked => { Actions.track-artist(); }
+                    }
+                }
+            }
+        }
+        if Prefs.track-related: DisplayXS { text: "Похожие треки"; }
+        if Prefs.track-related: ListingView {
+            listing: AppState.track.related;
+            compact: true;
+        }
+        DisplayXS { text: "В плейлистах"; }
+        ListingView {
+            listing: AppState.track.playlists;
+            compact: true;
+        }
+        if Prefs.track-likers: DisplayXS { text: "Нравится"; }
+        if Prefs.track-likers && (AppState.track.likers-status == Status.loading || AppState.track.likers-status == Status.idle): LoadingBlock { }
+        if AppState.track.likers-status == Status.failed: ErrorBox {
+            text: AppState.track.likers-message;
+        }
+        if AppState.track.likers-status == Status.ready && AppState.track.likers.length == 0: BodyM {
+            text: "Пока пусто";
+            color: Theme.on-surface-variant;
+        }
+        if Prefs.track-likers: FlexboxLayout {
+            spacing: 6px;
+            for person[i] in AppState.track.likers: Rectangle {
+                width: 40px;
+                height: 40px;
+                Avatar {
+                    size: 40px;
+                    source: person.avatar;
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Actions.liker(i); }
+                    Hint { text: person.name; }
+                }
+            }
+        }
+    }
+}
+
+// Track page: the header card, then the details and the 320 px sidebar 32 apart (one
+// under the other in narrow windows); sections 20 apart.
+export component TrackPage {
+    property <bool> wide: self.width >= 820px;
+    VerticalLayout {
+        spacing: 20px;
+        TrackHero { }
+        if wide: HorizontalLayout {
+            spacing: 32px;
+            TrackDetails {
+                horizontal-stretch: 1;
+            }
+            TrackSidebar {
+                width: 320px;
+            }
+        }
+        if !wide: VerticalLayout {
+            spacing: 20px;
+            TrackDetails { }
+            TrackSidebar { }
+        }
+    }
+}
+
+// One of the design's genre shapes (GSH: cookie12 arch clover4 squircle softburst gem
+// flower bun puffy cookie6 semi vsunny leaf burst fan clover8 boom cookie9) in `color`.
+component GenreShape {
+    in property <int> shape;
+    in property <color> color;
+    property <int> s: mod(shape, 18);
+    property <string> path: s == 0 ? Glyphs.cookie12 : s == 2 ? Glyphs.clover4 : s == 4 ? Glyphs.softburst
+        : s == 5 ? Glyphs.gem : s == 6 ? Glyphs.flower : s == 8 ? Glyphs.puffy : s == 9 ? Glyphs.cookie6
+        : s == 11 ? Glyphs.vsunny : s == 13 ? Glyphs.burst : s == 14 ? Glyphs.fan : s == 15 ? Glyphs.clover8
+        : s == 16 ? Glyphs.boom : s == 17 ? Glyphs.cookie9 : "";
+    property <length> half: self.width / 2;
+    if path != "": Glyph {
+        width: root.width;
+        height: root.height;
+        shape: root.path;
+        color: root.color;
+    }
+    // arch, squircle, bun, semi and leaf are rounded rectangles.
+    if path == "": Rectangle {
+        border-top-left-radius: s == 3 ? root.width * 0.3 : root.half;
+        border-top-right-radius: s == 3 ? root.width * 0.3 : s == 12 ? root.width * 0.1 : root.half;
+        border-bottom-right-radius: s == 1 ? root.width * 0.14 : s == 7 ? root.width * 0.22 : s == 10 ? root.width * 0.065
+            : s == 3 ? root.width * 0.3 : root.half;
+        border-bottom-left-radius: s == 1 ? root.width * 0.14 : s == 7 ? root.width * 0.22 : s == 10 ? root.width * 0.065
+            : s == 3 ? root.width * 0.3 : root.width * 0.1;
+        background: root.color;
+    }
+}
+
+// First run, genres: a shape per genre, grey until chosen, then in a poster color with
+// a check in the corner.
+component GenreCell {
+    in property <string> label;
+    in property <int> index;
+    in property <bool> selected;
+    property <int> hue: mod(index, 6);
+    property <color> fill: hue == 0 ? Theme.primary : hue == 1 ? Theme.lime : hue == 2 ? Theme.tertiary
+        : hue == 3 ? Theme.pink : hue == 4 ? Theme.sky : Theme.secondary;
+    property <color> ink: hue == 0 ? Theme.on-primary : hue == 1 ? Theme.on-lime : hue == 2 ? Theme.on-tertiary
+        : hue == 3 ? Theme.on-pink : hue == 4 ? Theme.on-sky : Theme.on-secondary;
+    width: 112px;
+    height: 112px;
+    GenreShape {
+        width: root.width;
+        height: root.height;
+        shape: root.index;
+        color: root.selected ? root.fill : Theme.surface-container-high;
+        animate color { duration: Motion.fast; }
+    }
+    TitleS {
+        width: root.width;
+        height: root.height;
+        text: root.label;
+        color: root.selected ? root.ink : Theme.on-surface-variant;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if root.selected: Rectangle {
+        x: root.width - 30px;
+        y: 2px;
+        width: 28px;
+        height: 28px;
+        border-radius: 14px;
+        background: Theme.on-surface;
+        Icon {
+            x: 5px;
+            y: 5px;
+            icon: Icons.check;
+            size: 18px;
+            color: Theme.surface;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Actions.genre-toggle(root.index); }
+    }
+}
+
+// The access key's state: a spinner, a check, or the failure with "retry".
+component KeyStatus {
+    in property <color> ink: Theme.on-surface-variant;
+    in property <color> mark: Theme.primary;
+    in property <color> mark-ink: Theme.on-primary;
+    height: 56px;
+    if AppState.key-busy: HorizontalLayout {
+        spacing: 10px;
+        alignment: start;
+        LoadingIndicator {
+            y: (parent.height - self.height) / 2;
+            size: 22px;
+            color: root.ink;
+        }
+        LabelL {
+            text: "Получаем ключ доступа…";
+            color: root.ink;
+            vertical-alignment: center;
+        }
+    }
+    if !AppState.key-busy && AppState.key-warning == "": HorizontalLayout {
+        spacing: 10px;
+        alignment: start;
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 24px;
+            height: 24px;
+            border-radius: 12px;
+            background: root.mark;
+            Icon {
+                x: 4px;
+                y: 4px;
+                icon: Icons.check;
+                size: 16px;
+                color: root.mark-ink;
+            }
+        }
+        LabelL {
+            text: "Ключ доступа готов (источник: " + AppState.key-source + ")";
+            color: root.ink;
+            vertical-alignment: center;
+        }
+    }
+    if !AppState.key-busy && AppState.key-warning != "": HorizontalLayout {
+        alignment: start;
+        Rectangle {
+            border-radius: 28px;
+            background: Theme.error-container;
+            HorizontalLayout {
+                padding-left: 18px;
+                padding-right: 8px;
+                spacing: 12px;
+                Icon {
+                    y: (parent.height - self.height) / 2;
+                    icon: SetArt.icon-key;
+                    size: 22px;
+                    color: Theme.on-error-container;
+                }
+                LabelL {
+                    text: "Ключ доступа не получен, поиск может не работать";
+                    color: Theme.on-error-container;
+                    vertical-alignment: center;
+                }
+                Button {
+                    y: (parent.height - self.height) / 2;
+                    kind: ButtonKind.danger;
+                    icon: Icons.refresh;
+                    text: "Повторить";
+                    clicked => { Actions.retry-key(); }
+                }
+            }
+        }
+    }
+}
+
+// A look on the look step: the tiny app in its colors and the name.
+component LookCard inherits Rectangle {
+    in property <int> look;
+    property <bool> selected: AppState.settings-look == look;
+    border-radius: 24px;
+    background: selected ? Theme.secondary-container : Theme.surface-container;
+    border-width: selected ? 2px : 0;
+    border-color: Theme.primary;
+    StateLayer {
+        border-radius: parent.border-radius;
+        hovered: touch.has-hover;
+        pressed: touch.pressed;
+    }
+    VerticalLayout {
+        padding: 10px;
+        spacing: 10px;
+        MiniApp {
+            height: (root.width - 20px) * 0.55;
+            look: root.look;
+        }
+        DisplayXS {
+            text: Looks.names[root.look];
+            color: root.selected ? Theme.on-secondary-container : Theme.on-surface;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Actions.setting-pick("look", root.look); }
+    }
+}
+
+// First run (design/src/10-onboarding.js): a welcome, three steps with a poster each
+// (genres, look, import) and a finale. Editing the genres later shows the genre step
+// alone, with "save" and "cancel".
+export component OnboardingPage inherits Rectangle {
+    background: AppState.onboarding-step == 4 ? Theme.primary : Theme.surface;
+    property <int> step: AppState.onboarding-step;
+    property <bool> editing: AppState.onboarded;
+    property <length> col-x: 504px;
+    property <length> col-w: self.width - col-x - 40px;
+
+    // ─── Welcome ───
+    if step == 0: Rectangle {
+        // A constellation of the app's shapes.
+        Glyph {
+            x: root.width - 580px;
+            y: 60px;
+            width: 360px;
+            height: 360px;
+            shape: Glyphs.cookie12;
+            color: Theme.primary-container;
+        }
+        Rectangle {
+            x: root.width - 270px;
+            y: 300px;
+            width: 220px;
+            height: 268px;
+            border-top-left-radius: 110px;
+            border-top-right-radius: 110px;
+            border-bottom-left-radius: 31px;
+            border-bottom-right-radius: 31px;
+            background: Theme.tertiary-container;
+        }
+        Glyph {
+            x: root.width - 660px;
+            y: 430px;
+            width: 200px;
+            height: 200px;
+            shape: Glyphs.softburst;
+            color: Theme.lime;
+        }
+        Rectangle {
+            x: root.width - 420px;
+            y: 520px;
+            width: 150px;
+            height: 150px;
+            border-radius: 75px;
+            background: Theme.secondary-container;
+        }
+        Glyph {
+            x: root.width - 200px;
+            y: 70px;
+            width: 150px;
+            height: 150px;
+            shape: Glyphs.flower;
+            color: Theme.pink;
+        }
+        Glyph {
+            x: root.width - 680px;
+            y: 120px;
+            width: 120px;
+            height: 120px;
+            shape: Glyphs.clover4;
+            color: Theme.tertiary;
+        }
+        VerticalLayout {
+            x: 64px;
+            y: 96px;
+            width: min(520px, root.width - 128px);
+            spacing: 24px;
+            alignment: start;
+            HorizontalLayout {
+                alignment: start;
+                Logo { size: 72px; }
+            }
+            DisplayXXL { text: "Привет"; }
+            TitleL {
+                text: "Слушайте SoundCloud без аккаунта. Настроим всё под вас за минуту.";
+                color: Theme.on-surface-variant;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Button {
+                    size: ButtonSize.large;
+                    text: "Начать";
+                    clicked => { Actions.onboarding-step(1); }
+                }
+                Button {
+                    size: ButtonSize.large;
+                    kind: ButtonKind.text;
+                    text: "Пропустить";
+                    clicked => { Actions.finish-onboarding(false); }
+                }
+            }
+        }
+        KeyStatus {
+            x: 64px;
+            y: root.height - 96px;
+            width: root.width - 128px;
+        }
+    }
+
+    // ─── Steps: the poster on the left, the step on the right ───
+    if step >= 1 && step <= 3: step-frame := Rectangle {
+        property <color> fill: step == 1 ? Theme.primary : step == 2 ? Theme.tertiary : Theme.lime;
+        property <color> ink: step == 1 ? Theme.on-primary : step == 2 ? Theme.on-tertiary : Theme.on-lime;
+        Rectangle {
+            x: 16px;
+            y: 16px;
+            width: 432px;
+            height: root.height - 32px;
+            border-radius: 40px;
+            background: parent.fill;
+            clip: true;
+            // Each step's own shapes at the bottom of the poster.
+            if step == 1: Glyph {
+                x: 160px;
+                y: parent.height - 300px;
+                width: 300px;
+                height: 300px;
+                shape: Glyphs.cookie12;
+                color: Theme.primary-container;
+            }
+            if step == 1: Glyph {
+                x: 40px;
+                y: parent.height - 350px;
+                width: 130px;
+                height: 130px;
+                shape: Glyphs.softburst;
+                color: Theme.lime;
+            }
+            if step == 2: Rectangle {
+                x: 24px;
+                y: parent.height - 300px;
+                width: 210px;
+                height: 210px;
+                border-radius: 105px;
+                background: #FF6A2A;
+            }
+            if step == 2: Rectangle {
+                x: 150px;
+                y: parent.height - 370px;
+                width: 210px;
+                height: 210px;
+                border-radius: 105px;
+                background: #C4B5FF;
+            }
+            if step == 2: Rectangle {
+                x: 200px;
+                y: parent.height - 230px;
+                width: 210px;
+                height: 210px;
+                border-radius: 105px;
+                background: #D4F54A;
+            }
+            if step == 2: Glyph {
+                x: 300px;
+                y: parent.height - 440px;
+                width: 120px;
+                height: 120px;
+                shape: Glyphs.flower;
+                color: Theme.pink;
+            }
+            if step == 3: Rectangle {
+                for k in 3: Rectangle {
+                    x: 40px + k * 90px;
+                    y: root.height - 32px - 298px - k * 30px;
+                    width: 190px;
+                    height: 236px;
+                    border-top-left-radius: 95px;
+                    border-top-right-radius: 95px;
+                    border-bottom-left-radius: 27px;
+                    border-bottom-right-radius: 27px;
+                    background: k == 0 ? Theme.secondary-container : k == 1 ? Theme.tertiary-container : Theme.primary-container;
+                }
+                Rectangle {
+                    x: 300px;
+                    y: root.height - 32px - 438px;
+                    width: 88px;
+                    height: 88px;
+                    border-radius: 44px;
+                    background: Theme.on-lime;
+                    Icon {
+                        x: 24px;
+                        y: 24px;
+                        icon: Icons.link;
+                        size: 40px;
+                        color: Theme.lime;
+                    }
+                }
+            }
+            DisplayXL {
+                x: 32px;
+                y: 28px;
+                text: "0" + root.step;
+                color: step-frame.ink;
+                opacity: 0.3;
+            }
+            DisplayM {
+                x: 32px;
+                y: 136px;
+                width: 368px;
+                text: root.step == 1 ? "Что вы\nлюбите\nслушать?" : root.step == 2 ? "Какой\nвыберете\nобраз?" : "Перенести\nплейлисты?";
+                color: step-frame.ink;
+                wrap: word-wrap;
+            }
+        }
+
+        // Top bar: the progress as a wavy line with "N / 3", and "skip".
+        HorizontalLayout {
+            x: root.col-x;
+            y: 48px;
+            width: root.col-w;
+            height: 48px;
+            spacing: 14px;
+            if !root.editing: WavyProgress {
+                y: (parent.height - self.height) / 2;
+                width: min(420px, root.col-w - 220px);
+                height: 18px;
+                progress: root.step / 3;
+                playing: true;
+                track: Theme.surface-container-highest;
+            }
+            if !root.editing: LabelLEm {
+                text: root.step + " / 3";
+                color: Theme.on-surface-variant;
+                vertical-alignment: center;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Button {
+                y: (parent.height - self.height) / 2;
+                size: ButtonSize.medium;
+                kind: ButtonKind.text;
+                text: root.editing ? "Отмена" : "Пропустить";
+                clicked => {
+                    if root.editing {
+                        Actions.finish-onboarding(false);
+                    } else {
+                        Actions.onboarding-step(4);
+                    }
+                }
+            }
+        }
+
+        // The step itself.
+        Flickable {
+            x: root.col-x;
+            y: 128px;
+            width: root.col-w;
+            height: root.height - 128px - 112px;
+            content-height: step-content.preferred-height;
+            step-content := VerticalLayout {
+                width: parent.width;
+                alignment: start;
+                // 1. Genres.
+                if root.step == 1: VerticalLayout {
+                    spacing: 20px;
+                    FlexboxLayout {
+                        spacing-horizontal: 12px;
+                        spacing-vertical: 12px;
+                        for genre[i] in AppState.genres: GenreCell {
+                            label: genre.label;
+                            index: i;
+                            selected: genre.selected;
+                        }
+                    }
+                    TitleM {
+                        text: AppState.genres-selected ? "Выбрано: " + AppState.onboarding-summary-genres : "Можно выбрать сколько угодно";
+                        color: AppState.genres-selected ? Theme.primary-text : Theme.on-surface-variant;
+                    }
+                }
+                // 2. Look: four of the looks; the rest are in the settings.
+                if root.step == 2: VerticalLayout {
+                    spacing: 16px;
+                    HorizontalLayout {
+                        spacing: 16px;
+                        LookCard { look: 0; }
+                        LookCard { look: 1; }
+                    }
+                    HorizontalLayout {
+                        spacing: 16px;
+                        LookCard { look: 2; }
+                        LookCard { look: 7; }
+                    }
+                    BodyM {
+                        text: "Остальные образы, цвета и шрифты — в настройках.";
+                        color: Theme.on-surface-variant;
+                    }
+                }
+                // 3. Import by link; what came in is listed under the field.
+                if root.step == 3: VerticalLayout {
+                    spacing: 16px;
+                    Rectangle {
+                        height: 64px;
+                        border-radius: 32px;
+                        background: Theme.surface-container-high;
+                        HorizontalLayout {
+                            padding-left: 22px;
+                            padding-right: 8px;
+                            spacing: 12px;
+                            Icon {
+                                y: (parent.height - self.height) / 2;
+                                icon: Icons.link;
+                                size: 24px;
+                            }
+                            TextInput {
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                                text <=> AppState.import-link;
+                                enabled: !AppState.import-busy;
+                                color: Theme.on-surface;
+                                selection-background-color: Theme.primary.with-alpha(0.35);
+                                font-size: 16px;
+                                single-line: true;
+                                accepted => { Actions.import-submit(); }
+                                if self.text == "": BodyL {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    text: "Ссылка на плейлист или альбом SoundCloud";
+                                    color: Theme.on-surface-variant;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            Button {
+                                y: (parent.height - self.height) / 2;
+                                size: ButtonSize.medium;
+                                text: "Добавить";
+                                enabled: !AppState.import-busy;
+                                clicked => { Actions.import-submit(); }
+                            }
+                        }
+                    }
+                    if AppState.import-error != "": ErrorBox {
+                        text: AppState.import-error;
+                    }
+                    for item in AppState.onboarding-imports: Rectangle {
+                        height: 76px;
+                        border-radius: 24px;
+                        background: Theme.surface-container-low;
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 20px;
+                            spacing: 14px;
+                            Rectangle {
+                                y: (parent.height - self.height) / 2;
+                                width: 48px;
+                                height: 56px;
+                                border-top-left-radius: 24px;
+                                border-top-right-radius: 24px;
+                                border-bottom-left-radius: 7px;
+                                border-bottom-right-radius: 7px;
+                                background: Theme.tertiary-container;
+                                Icon {
+                                    x: 12px;
+                                    y: 16px;
+                                    icon: Icons.library;
+                                    color: Theme.on-tertiary-container;
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                TitleM {
+                                    text: item.title;
+                                    overflow: elide;
+                                }
+                                BodyM {
+                                    text: item.meta;
+                                    color: Theme.on-surface-variant;
+                                    overflow: elide;
+                                }
+                            }
+                            if item.busy: LoadingIndicator {
+                                y: (parent.height - self.height) / 2;
+                                size: 28px;
+                            }
+                            if !item.busy: Rectangle {
+                                y: (parent.height - self.height) / 2;
+                                width: 32px;
+                                height: 32px;
+                                border-radius: 16px;
+                                background: Theme.primary;
+                                Icon {
+                                    x: 6px;
+                                    y: 6px;
+                                    icon: Icons.check;
+                                    size: 20px;
+                                    color: Theme.on-primary;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bottom bar: back and next.
+        HorizontalLayout {
+            x: root.col-x;
+            y: root.height - 96px;
+            width: root.col-w;
+            height: 56px;
+            if root.step > 1: Button {
+                size: ButtonSize.large;
+                kind: ButtonKind.text;
+                icon: Icons.back;
+                text: "Назад";
+                clicked => { Actions.onboarding-step(root.step - 1); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Button {
+                size: ButtonSize.large;
+                text: root.editing ? "Сохранить"
+                    : root.step == 1 && !AppState.genres-selected ? "Дальше без жанров"
+                    : root.step == 3 ? "Готово" : "Дальше";
+                clicked => {
+                    if root.editing {
+                        Actions.finish-onboarding(true);
+                    } else {
+                        Actions.onboarding-step(root.step + 1);
+                    }
+                }
+            }
+        }
+    }
+
+    // ─── Finale ───
+    if step == 4: Rectangle {
+        Glyph {
+            x: root.width - 520px;
+            y: -40px;
+            width: 340px;
+            height: 340px;
+            shape: Glyphs.cookie12;
+            color: Theme.primary-container;
+        }
+        Rectangle {
+            x: root.width - 200px;
+            y: 230px;
+            width: 230px;
+            height: 280px;
+            border-top-left-radius: 115px;
+            border-top-right-radius: 115px;
+            border-bottom-left-radius: 32px;
+            border-bottom-right-radius: 32px;
+            background: Theme.tertiary;
+        }
+        Rectangle {
+            x: root.width - 520px;
+            y: 340px;
+            width: 200px;
+            height: 200px;
+            border-radius: 100px;
+            background: Theme.on-primary.with-alpha(0.16);
+        }
+        Glyph {
+            x: root.width - 340px;
+            y: root.height - 240px;
+            width: 220px;
+            height: 220px;
+            shape: Glyphs.softburst;
+            color: Theme.pink;
+        }
+        Glyph {
+            x: root.width - 640px;
+            y: root.height - 200px;
+            width: 150px;
+            height: 150px;
+            shape: Glyphs.flower;
+            color: Theme.lime;
+        }
+        VerticalLayout {
+            x: 64px;
+            y: 120px;
+            width: min(620px, root.width - 128px);
+            spacing: 28px;
+            alignment: start;
+            DisplayXXL {
+                text: "Готово!";
+                color: Theme.on-primary;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                for chip in [
+                    { icon: Icons.tune, text: AppState.onboarding-summary-genres },
+                    { icon: SetArt.icon-sparkle, text: Looks.names[AppState.settings-look] },
+                    { icon: Icons.library, text: AppState.onboarding-summary-playlists },
+                ]: Rectangle {
+                    visible: chip.text != "";
+                    width: chip.text != "" ? self.preferred-width : 0;
+                    height: 48px;
+                    border-radius: 24px;
+                    background: Theme.on-primary;
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 18px;
+                        spacing: 10px;
+                        Icon {
+                            y: (parent.height - self.height) / 2;
+                            icon: chip.icon;
+                            size: 22px;
+                            color: Theme.primary;
+                        }
+                        LabelLEm {
+                            text: chip.text;
+                            color: Theme.primary;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                alignment: start;
+                Button {
+                    size: ButtonSize.large;
+                    kind: ButtonKind.custom;
+                    custom-fill: Theme.on-primary;
+                    custom-on: Theme.primary;
+                    icon: Icons.play;
+                    text: "Начать слушать";
+                    clicked => { Actions.finish-onboarding(true); }
+                }
+            }
+        }
+        KeyStatus {
+            x: 64px;
+            y: root.height - 112px;
+            width: root.width - 128px;
+            ink: Theme.on-primary;
+            mark: Theme.on-primary;
+            mark-ink: Theme.primary;
+        }
+    }
+}
