@@ -3,6 +3,7 @@
 /dist/
 /build/
 /out/
+/design/
 **/*.rs.bk
 
 # Local account data, cookies and diagnostics.

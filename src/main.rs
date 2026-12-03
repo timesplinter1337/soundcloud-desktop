@@ -1,6 +1,7 @@
 slint::include_modules!();
 
 mod images;
+mod icons;
 mod settings;
 mod shapes;
 mod theme;
@@ -63,6 +64,7 @@ fn main() {
         .expect("winit backend");
 
     let ui = AppWindow::new().expect("window");
+    icons::install(&ui);
     let waveforms: Waveforms = Rc::default();
     install_shapes(&ui, waveforms.clone());
     install_actions(&ui);

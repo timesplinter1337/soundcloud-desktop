@@ -16,16 +16,18 @@ export component Glyph inherits Path {
     viewbox-height: 100;
 }
 
-export component Icon inherits Path {
+export component Icon inherits Image {
     in property <string> icon;
     in property <color> color: Theme.on-surface-variant;
     in property <length> size: 24px;
     width: size;
     height: size;
-    commands: icon;
-    fill: color;
-    viewbox-width: 24;
-    viewbox-height: 24;
+    source: Icons.render-svg(icon);
+    // A transparent colorize disables tinting; apply alpha to opacity instead.
+    colorize: color.with-alpha(1);
+    opacity: color.alpha / 255.0;
+    image-fit: contain;
+    image-rendering: smooth;
 }
 
 // Hover/press overlay of a component, as an M3 state layer.
